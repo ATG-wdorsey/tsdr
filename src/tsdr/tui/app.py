@@ -1,12 +1,15 @@
 import logging
 import sys
 import traceback
+from pathlib import Path
+from typing import cast
 
 from textual.app import App, ComposeResult
 
 import tsdr.tui.commands  # noqa: F401  # trigger command self-registration
 import tsdr.tui.strip_cycles  # noqa: F401  # stop Textual strips caching themselves
 import tsdr.tui.tty  # noqa: F401  # install APC-aware XTermParser
+from tsdr.core import storage
 from tsdr.core.band_stack import init_band_stack
 from tsdr.core.bandplans import get_bandplan_store, init_bandplan_store
 from tsdr.core.clock_sync import get_clock_sync_monitor, init_clock_sync_monitor
@@ -27,6 +30,7 @@ from tsdr.core.tracing import log_stats, span
 from tsdr.core.tuning import flush_band_stack_writeback, subscribe_band_stack_writeback
 from tsdr.core.tuning_state import init_tuning_state
 from tsdr.radio.decoders.p25 import store as p25store
+from tsdr.tui.commands._format import safe
 from tsdr.tui.console import CommandInputMixin
 from tsdr.tui.events.engine_prefs_sync import EnginePrefsSync
 from tsdr.tui.events.engine_sync import EngineSync
@@ -127,6 +131,7 @@ class TSDRApp(
             yield  # pragma: no cover — marks this as a generator
 
     async def on_mount(self) -> None:
+        storage.set_save_failed_hook(self._save_failed)
         with span("on_mount"):
             await self._reconciler.run_initial(derive_tree(self._store.model))
             self.query_one("#command-input").focus()
@@ -143,6 +148,18 @@ class TSDRApp(
         self.set_timer(1.0, self._force_refresh_all)
         self.set_timer(2.0, self._force_refresh_all)
         self.set_timer(4.0, self._force_refresh_all)
+
+    def _save_failed(self, path: Path, error: OSError) -> None:
+        """storage's notice of a save that failed (Q166, R67-1): on the status line once the current handler is done,
+        so a key's own message ("Memory saved") doesn't hide it."""
+        message = safe(f"Not saved: {path.name} ({error.strerror or error})")
+        app = cast(
+            "App[None]", self
+        )  # mypy doesn't see App's methods on TSDRApp (the mixins' base, `_mixin_base`)
+        try:
+            app.call_from_thread(app.call_later, self._show_error, message)
+        except RuntimeError:  # on the app's own thread
+            app.call_later(self._show_error, message)
 
     def _force_refresh_all(self) -> None:
         # The startup timers can outlive the screen stack (quick exit, Pilot tests).
@@ -179,6 +196,7 @@ class TSDRApp(
 
     def on_unmount(self) -> None:
         logger.info("app_unmounting")
+        storage.set_save_failed_hook(None)  # the saves at exit: the log only
 
         logger.debug("app_stopping_event_adapter")
         try:

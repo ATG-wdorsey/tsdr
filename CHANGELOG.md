@@ -29,6 +29,15 @@ Work on the trunk since 0.5.0, for the next release.
 
   Such text now shows as written. Where it reached the status line, the console or a panel, `[/b]` or an unclosed `x[@=`
   closed the app.
+- A memory color that isn't hex (`memory add --color bogus`) is refused, and `ff0000` or `#f00` are taken as
+  `#ff0000`. Before, such a color was saved and closed tsdr whenever that memory was in view, also at later starts. A
+  bad color already saved is dropped at the load, and the memory keeps its mode's color.
+- An error from a file or device a command needs is shown as the command's answer. `record start` from a folder tsdr
+  can't write to closed the app. `tsdr doctor`'s export (`e`) to a configuration folder it can't write shows the error.
+- A save that fails (a full disk, a read-only folder) leaves the saved file as it was, and says so on the status line
+  ("Not saved: memories.toml ..."). Before, a full disk could leave half a file, and every memory was gone at the next
+  start. A settings or memories file tsdr can't read is set aside (`memories.toml.unreadable-<date>`), not written
+  over.
 
 ## [0.5.0] - 2026-10-23
 

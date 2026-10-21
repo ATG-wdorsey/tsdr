@@ -3,7 +3,7 @@ from collections import Counter
 
 from tsdr.core.demod_spec import DemodSpec
 from tsdr.core.events.events import MemoriesChangedEvent
-from tsdr.core.memories import get_memory_store, recall_memory
+from tsdr.core.memories import get_memory_store, normalize_color, recall_memory
 from tsdr.core.sdr.engine import get_engine
 from tsdr.core.sdr.exceptions import ConfigurationError, SDRException
 from tsdr.core.units import parse_hz
@@ -66,6 +66,9 @@ class MemoryCommand(Command):
             raise ConfigurationError(f"Unknown mode '{mode}'. Available: {available}")
 
         tags = tuple(t.strip() for t in args.tags.split(",") if t.strip()) if args.tags else ()
+        color = (
+            normalize_color(args.color) if args.color is not None else None
+        )  # ValueError: refused, shown
 
         memory = store.add(
             frequency=frequency,
@@ -73,7 +76,7 @@ class MemoryCommand(Command):
             spec=DemodSpec(mode=mode),
             bandwidth=parse_hz(args.bw),
             tags=tags,
-            color=args.color,
+            color=color,
         )
         self._publish_changed()
         return success(

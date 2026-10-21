@@ -446,7 +446,12 @@ class DoctorApp(KittyHostMixin, App[None]):
         fps_label.update(f"target 60 Hz · measured {self._fps_text:.0f} Hz")
 
     def action_export(self) -> None:
-        path = write_report(self._results)
+        try:
+            path = write_report(self._results)
+        except OSError as e:  # a config directory it can't write (Q166: it ended the doctor)
+            logger.warning("doctor_export_failed error=%r", e)
+            self.notify(escape(str(e)), title="Export failed", severity="error")
+            return
         logger.info("doctor_export path=%s", path)
         self.notify(
             f"Diagnostics written to {escape(str(path))}", title="Exported"

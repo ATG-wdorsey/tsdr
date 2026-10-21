@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from tsdr.core import storage
 from tsdr.core.demod_spec import DemodSpec
@@ -31,6 +32,18 @@ MODE_COLORS: dict[str, str] = {
 
 _DEFAULT_COLOR = "#888888"
 
+_HEX = re.compile(r"#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})")
+
+
+def normalize_color(value: str) -> str:
+    """A memory's color as `#rrggbb` (the form its readers parse), from `#rrggbb`, `rrggbb`, `#rgb` or `rgb`; else
+    ValueError (Q165: a bad one saved ended the app at its next draw)."""
+    m = _HEX.fullmatch(value.strip())
+    if m is None:
+        raise ValueError(f"not a color: {value!r} (use hex, e.g. #ff0000)")
+    digits = m.group(1).lower()
+    return "#" + (digits if len(digits) == 6 else "".join(c * 2 for c in digits))
+
 
 class Memory(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -42,6 +55,11 @@ class Memory(BaseModel):
     bandwidth: int
     tags: tuple[str, ...] = ()
     color: str | None = None
+
+    @field_validator("color")
+    @classmethod
+    def _color(cls, value: str | None) -> str | None:
+        return None if value is None else normalize_color(value)
 
 
 def memory_color(memory: Memory) -> str:
@@ -138,6 +156,16 @@ class MemoryStore:
     def load(self) -> None:
         data = storage.load_toml(MEMORIES_FILE)
         for entry in data.get("memory", []):
+            color = entry.get("color") if isinstance(entry, dict) else None
+            if color is not None:
+                try:
+                    if not isinstance(color, str):  # a hand-edited `color = 123` (R67-2)
+                        raise ValueError(color)
+                    normalize_color(color)
+                except ValueError:
+                    # the memory kept, its mode's color used: a bad color must not cost the memory
+                    logger.warning("memory_color_invalid id=%r color=%r", entry.get("id"), color)
+                    entry = {k: v for k, v in entry.items() if k != "color"}
             try:
                 memory = Memory.model_validate(entry)
                 self._memories[memory.id] = memory

@@ -3,7 +3,10 @@ from __future__ import annotations
 import json
 import logging
 import os
+import stat
+import time
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +14,53 @@ import tomli_w
 from platformdirs import user_config_dir
 
 logger = logging.getLogger(__name__)
+
+# The app's notice for a save that failed (the status line); None: the log only (headless, before the app mounts).
+_save_failed_hook: Callable[[Path, OSError], None] | None = None
+
+
+def set_save_failed_hook(hook: Callable[[Path, OSError], None] | None) -> None:
+    global _save_failed_hook
+    _save_failed_hook = hook
+
+
+def _save_failed(path: Path, error: OSError) -> None:
+    logger.error("storage_save_failed path=%s error=%r", path, error)
+    if _save_failed_hook is not None:
+        _save_failed_hook(path, error)
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    """`data` replaces the file whole or not at all (Q166, R67-1/O1): a temporary file beside it, flushed and synced,
+    then renamed onto it. A failure leaves the old file as it was. A symlink is followed (it stays a link); the file
+    keeps its permissions."""
+    target = Path(os.path.realpath(path))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.tmp")
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.chmod(tmp, stat.S_IMODE(os.stat(target).st_mode))
+        except FileNotFoundError:
+            pass  # a new file: the umask's permissions
+        os.replace(tmp, target)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _set_aside(path: Path, error: Exception) -> None:
+    """A file that can't be read is renamed aside, so the next save doesn't write over what it held."""
+    kept = path.with_name(f"{path.name}.unreadable-{time.strftime('%Y%m%d-%H%M%S')}")
+    try:
+        path.rename(kept)
+    except OSError as e:
+        logger.error("storage_unreadable_left path=%s error=%r rename_error=%r", path, error, e)
+        return
+    logger.error("storage_unreadable_kept path=%s kept=%s error=%r", path, kept, error)
 
 
 def config_dir() -> Path:
@@ -38,17 +88,16 @@ def load_toml(filename: str) -> dict[str, Any]:
         return tomllib.loads(_decoded(path, path.read_bytes()))
     except (OSError, tomllib.TOMLDecodeError) as e:
         logger.error("storage_load_failed path=%s error=%r", path, e)
+        _set_aside(path, e)
         return {}
 
 
 def save_toml(filename: str, data: dict[str, Any]) -> None:
     path = config_dir() / filename
-    path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with open(path, "wb") as f:
-            tomli_w.dump(data, f)
+        _write_atomic(path, tomli_w.dumps(data).encode("utf-8"))
     except OSError as e:
-        logger.error("storage_save_failed path=%s error=%r", path, e)
+        _save_failed(path, e)
 
 
 def read_text(filename: str) -> str:
@@ -59,17 +108,17 @@ def read_text(filename: str) -> str:
         data = path.read_bytes()
     except OSError as e:
         logger.error("storage_read_failed path=%s error=%r", path, e)
+        _set_aside(path, e)
         return ""
     return _decoded(path, data)
 
 
 def write_text(filename: str, content: str) -> None:
     path = config_dir() / filename
-    path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        path.write_text(content, encoding="utf-8")
+        _write_atomic(path, content.encode("utf-8"))
     except OSError as e:
-        logger.error("storage_write_failed path=%s error=%r", path, e)
+        _save_failed(path, e)
 
 
 def list_files(subdir: str, suffix: str) -> list[Path]:

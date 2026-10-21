@@ -1,3 +1,4 @@
+import logging
 from abc import ABC, abstractmethod
 from argparse import ArgumentParser, Namespace, _SubParsersAction
 from dataclasses import dataclass
@@ -5,6 +6,8 @@ from io import StringIO
 
 from tsdr.core.sdr.exceptions import SDRException
 from tsdr.tui.commands._format import error, safe
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -100,6 +103,11 @@ class Command(ABC):
             return error(safe(str(e)))
         except ValueError as e:
             return error(safe(str(e)))
+        except OSError as e:  # a file or device the command needed (Q166: it ended the app)
+            logger.warning(
+                "command_os_error command=%s error=%r", self._registered_name, e, exc_info=True
+            )
+            return error(safe(str(e) or type(e).__name__))
 
     def help_text(self) -> str:
         """Full argparse help for this command, for `run()` to return on no-op input."""

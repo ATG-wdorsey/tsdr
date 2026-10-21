@@ -234,7 +234,12 @@ def _autogenerate_path(
     directory: Path | None = None,
 ) -> Path:
     folder = SAMPLES_DIR if directory is None else directory
-    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except (
+        OSError
+    ) as e:  # the error names the folder in full: `samples` is in the working directory (R67-4)
+        raise OSError(e.errno, e.strerror, str(folder.absolute())) from e
     fmhz = f"{center_frequency / 1e6:g}"
     if "." not in fmhz and "e" not in fmhz:
         fmhz += ".0"
