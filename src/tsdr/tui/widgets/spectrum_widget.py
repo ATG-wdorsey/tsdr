@@ -30,6 +30,7 @@ from tsdr.core.tuning import click_snap_step, save_previous_tune_state
 from tsdr.core.tuning_state import get_tuning_state
 from tsdr.core.units import axis_si_prefix
 from tsdr.radio.dsp.squelch import SQUELCH_HYSTERESIS_DB
+from tsdr.tui.commands._format import safe
 from tsdr.tui.inline_edit import InlineEditor
 from tsdr.tui.pause import PAUSED_HINT, focused_paused
 from tsdr.tui.widgets.db_scale import (
@@ -947,7 +948,7 @@ class SpectrumWidget(ImageModeMixin, Widget):
                     try:
                         recall_memory(m, device.device_id)
                     except SDRException as e:
-                        self.app._show_error(str(e))
+                        self.app._show_error(safe(str(e)))
                     event.stop()
                     return
 
@@ -963,7 +964,7 @@ class SpectrumWidget(ImageModeMixin, Widget):
         try:
             engine.update_device_config(device.device_id, tuned_frequency=freq)
         except SDRException as e:
-            self.app._show_error(str(e))
+            self.app._show_error(safe(str(e)))
         event.stop()
 
     def on_mouse_scroll_up(self, event: MouseScrollUp) -> None:
@@ -1008,7 +1009,7 @@ class SpectrumWidget(ImageModeMixin, Widget):
             else:
                 self.app._tune(direction)
         except SDRException as e:
-            self.app._show_error(str(e))
+            self.app._show_error(safe(str(e)))
 
     def _actual_freq_range(self, event: FFTUpdateEvent) -> tuple[float, float]:
         """Return (freq_min, freq_max) covered by the FFT event."""

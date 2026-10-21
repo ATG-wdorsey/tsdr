@@ -1,6 +1,7 @@
 from argparse import Namespace
 
 from tsdr.core import storage
+from tsdr.tui.commands._format import safe
 from tsdr.tui.commands.base import Command, CommandParser
 
 
@@ -17,17 +18,17 @@ class PathsCommand(Command):
         lines = [f"Config directory: {cfg}"]
         if not cfg.exists():
             lines.append("  (does not exist yet)")
-            return "\n".join(lines)
+            return safe("\n".join(lines))  # paths and names: plain text
 
         try:
             entries = sorted(cfg.iterdir())
         except OSError as e:
             lines.append(f"  (error listing: {e})")
-            return "\n".join(lines)
+            return safe("\n".join(lines))  # paths and names: plain text
 
         if not entries:
             lines.append("  (empty)")
-            return "\n".join(lines)
+            return safe("\n".join(lines))  # paths and names: plain text
 
         for entry in entries:
             if entry.is_dir():
@@ -42,4 +43,4 @@ class PathsCommand(Command):
                     lines.append(f"  {entry.name} ({size:,} bytes)")
                 except OSError:
                     lines.append(f"  {entry.name}")
-        return "\n".join(lines)
+        return safe("\n".join(lines))  # paths and names: plain text

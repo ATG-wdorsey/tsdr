@@ -2,6 +2,7 @@ import logging
 import shlex
 from dataclasses import dataclass
 
+from tsdr.tui.commands._format import safe
 from tsdr.tui.commands.base import Command, Completion
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ def execute(input_line: str) -> str:
     try:
         parts = shlex.split(input_line)
     except ValueError as e:
-        return f"Error parsing command: {e}"
+        return f"Error parsing command: {safe(str(e))}"
 
     if not parts:
         return "Empty command. Type help for available commands."
@@ -46,7 +47,7 @@ def execute(input_line: str) -> str:
 
     command = COMMANDS.get(command_name)
     if command is None:
-        return f"Unknown command: {command_name}. Type help for available commands."
+        return f"Unknown command: {safe(command_name)}. Type help for available commands."
 
     result = command.execute(argv)
     last_command_output = result

@@ -19,6 +19,7 @@ from tsdr.tui.commands._format import (
     freq_mhz,
     header,
     rate_sps,
+    safe,
     state,
     success,
 )
@@ -70,7 +71,9 @@ def _format_field(name: str, value: Any) -> str:
         return ", ".join(rate_sps(float(r)) for r in value)
     if name == "gain_range" and isinstance(value, tuple) and len(value) == 2:
         return f"[yellow]{float(value[0]):.1f} – {float(value[1]):.1f}[/]"
-    return repr(value)
+    return safe(
+        repr(value)
+    )  # strings among them: hosts, device arguments, from the config or typed
 
 
 def _dump_dataclass(obj: Any) -> list[str]:
@@ -339,7 +342,7 @@ class SDRConfigCommand(Command):
                 summary[key] = str(value)
 
         if args.host is not None:
-            summary["host"] = f"[yellow]{args.host}[/]"
+            summary["host"] = f"[yellow]{safe(args.host)}[/]"
         if args.port is not None:
             summary["port"] = f"[yellow]{args.port}[/]"
 

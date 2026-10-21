@@ -48,7 +48,7 @@ class AudioCommand(Command):
             lines = [header("Audio Output Devices")]
             for dev in devices:
                 params = f"{field('channels', f'[cyan]{dev["channels"]}[/]')}"
-                lines.append(f"  [bold]{dev['name']}[/] [dim]({params})[/]")
+                lines.append(f"  [bold]{safe(dev['name'])}[/] [dim]({params})[/]")
             return "\n".join(lines)
 
         elif args.device_action == "set":
@@ -66,5 +66,5 @@ class AudioCommand(Command):
             return "No active audio sources"
         lines = [header("Active Audio Sources")]
         for source_id in sources:
-            lines.append(f"  [dim cyan]{source_id}[/]")
+            lines.append(f"  [dim cyan]{safe(source_id)}[/]")
         return "\n".join(lines)

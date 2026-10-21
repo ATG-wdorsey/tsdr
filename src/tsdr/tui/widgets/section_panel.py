@@ -23,6 +23,7 @@ from textual.css.query import NoMatches
 from textual.reactive import reactive
 from textual.widgets import Static
 
+from tsdr.tui.markup import to_text
 from tsdr.tui.widgets.panel import PanelWidget, set_orientation_classes
 
 if TYPE_CHECKING:
@@ -110,7 +111,7 @@ class SectionPanel(VerticalScroll, PanelWidget):
             if i:
                 blocks.append(Text(""))
             if s.title is not None:
-                blocks.append(Text.from_markup(s.title))
+                blocks.append(to_text(s.title, "panel"))
             blocks.append(_as_renderable(s.body))
         return Group(*blocks)
 
@@ -133,11 +134,11 @@ class SectionPanel(VerticalScroll, PanelWidget):
 
 
 def _as_renderable(body: str | RenderableType) -> RenderableType:
-    return Text.from_markup(body) if isinstance(body, str) else body
+    return to_text(body, "panel") if isinstance(body, str) else body
 
 
 def _cell(s: Section) -> RenderableType:
     body = _as_renderable(s.body)
     if s.title is None:
         return body
-    return Group(Text.from_markup(s.title), body)
+    return Group(to_text(s.title, "panel"), body)

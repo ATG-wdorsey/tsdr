@@ -6,8 +6,6 @@ from functools import partial
 from pathlib import Path
 from typing import cast
 
-from rich.markup import escape
-
 from tsdr.core.sdr.engine import get_engine
 from tsdr.core.sdr.exceptions import SDRException
 from tsdr.core.sdr.pipeline.stages.demodulator_stage import DemodulatorStage
@@ -18,6 +16,7 @@ from tsdr.radio.decoders.p25.systems import SystemState
 from tsdr.tui.commands._format import success
 from tsdr.tui.commands.base import Command, CommandParser, Completion
 from tsdr.tui.commands.sdr._utils import device_id_completions, get_focused_device_id
+from tsdr.tui.markup import escape
 
 _ON_OFF = {"on": True, "off": False}
 ALIAS_MAX = 64

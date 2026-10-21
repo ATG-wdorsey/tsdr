@@ -6,6 +6,7 @@ import time
 import numpy as np
 
 from tsdr.core.events.events import DecodedMessage
+from tsdr.core.markup import escape
 from tsdr.core.sdr.datatypes import AudioBatch, DemodStatus
 from tsdr.core.tracing import span
 from tsdr.radio.demodulators import Demodulator
@@ -514,7 +515,7 @@ class DABDecoder(Demodulator):
             quality_label = f"FIB CRC {quality * 100:.0f}%"
         description = None
         if self._selected_service is not None and self._selected_service.label:
-            description = self._selected_service.label.strip()
+            description = escape(self._selected_service.label.strip())  # the tuner's markup
 
         return DemodStatus(
             quality_label=quality_label,

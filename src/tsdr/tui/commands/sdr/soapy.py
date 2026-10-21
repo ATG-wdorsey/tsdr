@@ -2,7 +2,7 @@ from argparse import Namespace
 
 from tsdr.core.sdr.exceptions import ConfigurationError
 from tsdr.devices.soapy import _HAS_SOAPY, _SoapySDR
-from tsdr.tui.commands._format import field, header
+from tsdr.tui.commands._format import field, header, safe
 from tsdr.tui.commands.base import Command, CommandParser
 
 
@@ -45,7 +45,7 @@ class SoapyCommand(Command):
             lines.append(f"  [dim][{i}][/]")
             for key in ("driver", "label", "serial", "product", "manufacturer", "remote"):
                 if key in dev:
-                    value = f"[cyan]{dev[key]}[/]" if key == "driver" else str(dev[key])
+                    value = f"[cyan]{safe(dev[key])}[/]" if key == "driver" else safe(str(dev[key]))
                     lines.append(f"    {field(key, value)}")
             extra = set(dev.keys()) - {
                 "driver",
@@ -56,6 +56,6 @@ class SoapyCommand(Command):
                 "remote",
             }
             for key in sorted(extra):
-                lines.append(f"    {field(key, str(dev[key]))}")
+                lines.append(f"    {field(safe(key), safe(str(dev[key])))}")
 
         return "\n".join(lines)

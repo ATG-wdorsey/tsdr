@@ -6,6 +6,7 @@ from textual.timer import Timer
 from textual.widgets import Static
 
 from tsdr.core.events.events import JitterBufferUpdateEvent
+from tsdr.tui.markup import escape, to_content
 
 logger = logging.getLogger(__name__)
 
@@ -116,15 +117,19 @@ class StatusBar(Static):
             return
         if self._buffering_state is not None:
             dev, fill, target = self._buffering_state
-            self.update(f"[yellow]Buffering[/yellow] {dev}… {fill:.2f}s / {target:.2f}s")
+            self.update(f"[yellow]Buffering[/yellow] {escape(dev)}… {fill:.2f}s / {target:.2f}s")
             return
         self._render_output(self._last_output)
 
     def _render_output(self, message: str) -> None:
-        self.update(self._mode_prefix() + (message if message else ""))
+        # the message parsed apart from our prefix: a message that isn't valid markup shows as plain text (Q158)
+        self.update(to_content(self._mode_prefix(), "status") + to_content(message, "status"))
 
     def _render_error(self, message: str) -> None:
-        self.update(f"{self._mode_prefix()}[red]Warning[/red] {message}")
+        self.update(
+            to_content(f"{self._mode_prefix()}[red]Warning[/red] ", "status")
+            + to_content(message, "status")
+        )
 
     def _mode_prefix(self) -> str:
         return f"[reverse] -- {self.mode} -- [/reverse] " if self.mode else ""

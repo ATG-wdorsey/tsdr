@@ -5,7 +5,7 @@ from tsdr.core.sdr.exceptions import SDRException
 from tsdr.core.sdr.pipeline.stages.demodulator_stage import DemodulatorStage
 from tsdr.radio.decoders.dab import DABDecoder
 from tsdr.radio.decoders.dab.fig import _build_ensemble
-from tsdr.tui.commands._format import success
+from tsdr.tui.commands._format import safe, success
 from tsdr.tui.commands.base import Command, CommandParser, Completion
 from tsdr.tui.commands.sdr._utils import device_id_completions, get_focused_device_id
 
@@ -55,13 +55,13 @@ class DABCommand(Command):
         if not ensemble.services:
             return "No services discovered yet"
 
-        lines = [f"[bold cyan]{ensemble.label}[/] [dim]({ensemble.ensemble_id:#06x})[/]"]
+        lines = [f"[bold cyan]{safe(ensemble.label)}[/] [dim]({ensemble.ensemble_id:#06x})[/]"]
         selected_id = decoder._selected_service.service_id if decoder._selected_service else None
         for svc in ensemble.services:
             is_selected = svc.service_id == selected_id
             marker = "[bold yellow]>[/]" if is_selected else " "
             kind_md = "[green]audio[/]" if svc.is_audio else "[dim]data[/]"
-            label_md = f"[bold]{svc.label}[/]" if is_selected else svc.label
+            label_md = f"[bold]{safe(svc.label)}[/]" if is_selected else safe(svc.label)
             lines.append(f"  {marker} {label_md} [dim]({svc.service_id:#06x})[/] [{kind_md}]")
         return "\n".join(lines)
 
@@ -73,7 +73,7 @@ class DABCommand(Command):
                 raise SDRException(
                     result.removeprefix("Error: ") if result else "No audio services found"
                 )
-            return success(f"Selected: [bold]{result}[/]")
+            return success(f"Selected: [bold]{safe(result)}[/]")
 
         # Try hex service ID
         service_id = None
@@ -88,7 +88,7 @@ class DABCommand(Command):
                 raise SDRException(
                     result.removeprefix("Error: ") if result else f"Service {station_str} not found"
                 )
-            return success(f"Selected: [bold]{result}[/]")
+            return success(f"Selected: [bold]{safe(result)}[/]")
 
         # Match by label substring (case-insensitive)
         ensemble = _build_ensemble(decoder._fig_state)
@@ -104,7 +104,7 @@ class DABCommand(Command):
         result = decoder.select_service(matches[0].service_id)
         if result is None or result.startswith("Error:"):
             raise SDRException(result.removeprefix("Error: ") if result else "Selection failed")
-        return success(f"Selected: [bold]{result}[/]")
+        return success(f"Selected: [bold]{safe(result)}[/]")
 
     def complete(
         self,

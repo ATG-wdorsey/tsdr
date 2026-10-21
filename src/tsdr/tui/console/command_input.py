@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 
-from rich.markup import escape
 from textual import on, work
 
 from tsdr.tui._mixin_base import MixinBase
@@ -11,6 +10,7 @@ from tsdr.tui.commands.registry import MenuItem
 from tsdr.tui.console.history import get_history
 from tsdr.tui.console.terminal_input import TerminalInput
 from tsdr.tui.console.widget import ConsoleWidget
+from tsdr.tui.markup import escape
 from tsdr.tui.model.store import get_ui_store
 
 logger = logging.getLogger(__name__)
@@ -145,8 +145,8 @@ class CommandInputMixin(MixinBase):
             logger.error(
                 "startup_command_failed index=%d total=%d error=%r", i, total, e, exc_info=True
             )
-            registry.last_command_output = f"[Startup {i}/{total}] Error: {e}"
-            self._show_error(str(e))
+            registry.last_command_output = f"[Startup {i}/{total}] Error: {escape(str(e))}"
+            self._show_error(escape(str(e)))
 
         self._startup_index += 1
         if self._startup_index < len(self.startup_commands):

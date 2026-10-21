@@ -12,8 +12,6 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from rich.console import Group
-from rich.markup import escape
-from rich.text import Text
 from textual import events
 from textual.css.query import NoMatches
 from textual.message import Message
@@ -22,6 +20,7 @@ from textual.scrollbar import ScrollDown, ScrollTo, ScrollUp
 
 from tsdr.core.events.events import DecoderOutputEvent, StatsUpdateEvent
 from tsdr.radio.decoders.p25.decoder import P25Snapshot, P25Voice, rate_text
+from tsdr.tui.markup import escape, to_text
 from tsdr.tui.widgets.p25_panel import FOLLOWED, MIN_ROWS, TITLES, VIEWS, P25PanelState, cut
 from tsdr.tui.widgets.section_panel import Section, SectionPanel, _SectionSurface
 
@@ -313,10 +312,10 @@ def _lines(lines: list[str], wrapping: list[str] = ()) -> Group:  # type: ignore
     """`lines` one screen line each (cropped with an ellipsis, never wrapped), then `wrapping` as they come."""
     texts = []
     for line in lines:
-        text = Text.from_markup(line, overflow="ellipsis")
+        text = to_text(line, "p25", overflow="ellipsis")
         text.no_wrap = True
         texts.append(text)
-    return Group(*texts, *(Text.from_markup(line) for line in wrapping))
+    return Group(*texts, *(to_text(line, "p25") for line in wrapping))
 
 
 def _voice_line(call: P25Voice, channel_nac: int | None) -> str:

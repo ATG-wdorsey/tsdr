@@ -6,6 +6,7 @@ import numba as nb
 import numpy as np
 
 from tsdr.core.events.events import DecodedMessage
+from tsdr.core.markup import escape
 from tsdr.core.sdr.datatypes import DemodStatus
 from tsdr.core.tracing import span
 from tsdr.radio.decoders.rds import RDSData, RDSDecoder
@@ -218,7 +219,8 @@ class WidebandFMDemodulator(Demodulator):
         return DemodStatus(
             quality_label=f"Pilot {self.pilot_snr_ema:.0f} dB",
             quality=quality,
-            description=self._last_ps_name or None,
+            description=escape(self._last_ps_name)
+            or None,  # the station's name, into the tuner's markup
         )
 
     def _setup_deemphasis_filter(self) -> None:

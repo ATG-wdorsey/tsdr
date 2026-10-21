@@ -12,6 +12,7 @@ from __future__ import annotations
 import numpy as np
 
 from tsdr.core.events.events import DecodedMessage
+from tsdr.core.markup import escape as _e  # received text into the panel's markup
 from tsdr.core.sdr.datatypes import DemodStatus
 from tsdr.radio.decoders.aprs import payload
 from tsdr.radio.decoders.aprs.ax25 import recover
@@ -104,7 +105,7 @@ class APRSDecoder(Demodulator):
     def status(self) -> DemodStatus:
         return DemodStatus(
             quality_label=f"{self._frames_ok} pkt" if self._frames_ok else None,
-            description=self._last_callsign or None,
+            description=_e(self._last_callsign) or None,
         )
 
     def reset(self) -> None:
@@ -117,11 +118,6 @@ class APRSDecoder(Demodulator):
         self._pending = []
         self._frames_ok = 0
         self._last_callsign = ""
-
-
-def _e(s: str) -> str:
-    """Escape Rich markup in decoder-supplied text ('[' is the only tag opener)."""
-    return s.replace("[", r"\[")
 
 
 def _format_text(p: payload.APRSPacket) -> str:

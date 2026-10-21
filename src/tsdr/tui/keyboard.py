@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import assert_never
 
-from rich.text import Text
 from textual import events
 from textual.css.query import NoMatches
 from textual.timer import Timer
@@ -34,6 +33,7 @@ from tsdr.tui.keybindings import (
     build_lookup,
     chord_prompt,
 )
+from tsdr.tui.markup import ZERO_WIDTH_SPACE, to_text
 from tsdr.tui.model import Edge, adjusted_db_max, adjusted_db_min
 from tsdr.tui.model.store import get_ui_store
 from tsdr.tui.pause import PAUSED_HINT, focused_paused
@@ -594,7 +594,7 @@ class KeyboardMixin(MixinBase):
         try:
             freq_hz = float(parse_dial(text))
         except ValueError:
-            self._show_error(f"Not a frequency: {text} (MHz, or a k/M/G suffix)")
+            self._show_error(f"Not a frequency: {safe(text)} (MHz, or a k/M/G suffix)")
             return
         engine = get_engine()
         device = engine.get_focused_device()
@@ -759,7 +759,8 @@ class KeyboardMixin(MixinBase):
         bandwidth = int(profile.channel_bandwidth) if profile else 12500
 
         desc = status.description if status and status.description else ""
-        desc = Text.from_markup(desc).plain if desc else ""
+        # the received name as sent: the description is markup, and its escape may hold a zero-width space (R65-3)
+        desc = to_text(desc, "memory").plain.replace(ZERO_WIDTH_SPACE, "") if desc else ""
 
         if not desc:
             bp = get_bandplan_store().active
@@ -774,7 +775,7 @@ class KeyboardMixin(MixinBase):
         spec = current_spec_or_default(device, override_mode=mode)
         memory = store.add(frequency=freq, name=name, spec=spec, bandwidth=bandwidth)
         engine.event_bus.publish(MemoriesChangedEvent(memories=tuple(store.all())))
-        self.show_status(f"Memory saved: {memory.name} [{memory.id}]")
+        self.show_status(f"Memory saved: {safe(f'{memory.name} [{memory.id}]')}")
 
     def _quick_edit_memory(self) -> None:
         engine = get_engine()
@@ -813,7 +814,7 @@ class KeyboardMixin(MixinBase):
 
         self._pending_delete = memory
         self._pending_delete_timer = self.set_timer(2.0, self._cancel_pending_delete)
-        self.show_status(f"Delete '{memory.name}'? Press y to confirm")
+        self.show_status(f"Delete '{safe(memory.name)}'? Press y to confirm")
 
     def _confirm_pending_delete(self) -> None:
         memory = self._pending_delete
@@ -824,7 +825,7 @@ class KeyboardMixin(MixinBase):
         store.remove(memory.id)
         engine = get_engine()
         engine.event_bus.publish(MemoriesChangedEvent(memories=tuple(store.all())))
-        self.show_status(f"Removed memory: {memory.name} [{memory.id}]")
+        self.show_status(f"Removed memory: {safe(f'{memory.name} [{memory.id}]')}")
 
     def _cancel_pending_delete(self) -> None:
         self._clear_pending_delete()

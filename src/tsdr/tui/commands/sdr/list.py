@@ -1,7 +1,7 @@
 from argparse import Namespace
 
 from tsdr.core.sdr.engine import get_engine
-from tsdr.tui.commands._format import device_id, freq_mhz, header, rate_sps, state
+from tsdr.tui.commands._format import device_id, freq_mhz, header, rate_sps, safe, state
 from tsdr.tui.commands.base import Command
 
 
@@ -22,7 +22,7 @@ class SDRListCommand(Command):
             mode = dev["mode"]
             mode_md = f"[green]{mode}[/]" if mode and mode != "OFF" else f"[dim]{mode}[/]"
             desc = dev["description"]
-            desc_md = f" | [dim]{desc}[/]" if desc else ""
+            desc_md = f" | [dim]{safe(desc)}[/]" if desc else ""
             lines.append(
                 f"{marker} {device_id(dev['id'])}: "
                 f"[dim]{dev['type']}[/] | "

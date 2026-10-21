@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 import textwrap
 
-from rich.markup import escape
 from rich.segment import Segment, Segments
 from rich.style import Style
 from rich.text import Text
@@ -33,6 +32,7 @@ from tsdr.core.directory.favorites import FavoritesStore, get_favorites_store
 from tsdr.core.directory.model import PublicDevice, Source
 from tsdr.core.directory.probe import ProbeResult, probe_device
 from tsdr.tui.inline_edit import InlineEditor
+from tsdr.tui.markup import escape
 from tsdr.tui.widgets.panel import PanelWidget, set_orientation_classes
 
 logger = logging.getLogger(__name__)

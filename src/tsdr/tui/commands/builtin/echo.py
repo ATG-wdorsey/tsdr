@@ -1,5 +1,6 @@
 from argparse import Namespace
 
+from tsdr.tui.commands._format import safe
 from tsdr.tui.commands.base import Command, CommandParser
 
 
@@ -14,4 +15,4 @@ class EchoCommand(Command):
     def run(self, args: Namespace) -> str:
         if not args.words:
             return self.help_text()
-        return " ".join(args.words)
+        return safe(" ".join(args.words))  # as typed (Q158)

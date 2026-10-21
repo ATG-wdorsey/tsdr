@@ -8,7 +8,7 @@ from tsdr.core.sdr.engine import get_engine
 from tsdr.core.sdr.exceptions import ConfigurationError, SDRException
 from tsdr.core.units import parse_hz
 from tsdr.radio.registry import DEMODULATORS
-from tsdr.tui.commands._format import freq_mhz, success
+from tsdr.tui.commands._format import freq_mhz, padded, safe, success
 from tsdr.tui.commands.base import Command, CommandParser, Completion
 from tsdr.tui.commands.sdr._utils import device_id_completions, get_focused_device_id
 
@@ -77,8 +77,8 @@ class MemoryCommand(Command):
         )
         self._publish_changed()
         return success(
-            f"Added memory '[bold]{memory.name}[/]' "
-            f"[dim][[/][bold cyan]{memory.id}[/][dim]][/] at {freq_mhz(frequency)}"
+            f"Added memory '[bold]{safe(memory.name)}[/]' "
+            f"[dim]\\[[/][bold cyan]{safe(memory.id)}[/][dim]][/] at {freq_mhz(frequency)}"
         )
 
     def _list(self, args: Namespace) -> str:
@@ -97,9 +97,9 @@ class MemoryCommand(Command):
             bw_str = f"{m.bandwidth / 1000:.1f}k" if m.bandwidth >= 1000 else str(m.bandwidth)
             tags_str = ", ".join(m.tags) if m.tags else ""
             lines.append(
-                f"[dim]{m.id:<10}[/] [cyan]{m.frequency / 1e6:>12.3f}[/] "
-                f"[bold]{m.name:<20}[/] [green]{m.audio_spec.mode:<5}[/] "
-                f"[yellow]{bw_str:>8}[/] [dim]{tags_str}[/]"
+                f"[dim]{padded(m.id, 10)}[/] [cyan]{m.frequency / 1e6:>12.3f}[/] "
+                f"[bold]{padded(m.name, 20)}[/] [green]{padded(m.audio_spec.mode, 5)}[/] "
+                f"[yellow]{bw_str:>8}[/] [dim]{safe(tags_str)}[/]"
             )
         return "\n".join(lines)
 
@@ -116,7 +116,7 @@ class MemoryCommand(Command):
         store.remove(memory.id)
         self._publish_changed()
         return success(
-            f"Removed memory '[bold]{memory.name}[/]' [dim][[/][bold cyan]{memory.id}[/][dim]][/]"
+            f"Removed memory '[bold]{safe(memory.name)}[/]' [dim]\\[[/][bold cyan]{safe(memory.id)}[/][dim]][/]"
         )
 
     def _recall(self, args: Namespace) -> str:
@@ -132,8 +132,8 @@ class MemoryCommand(Command):
         did = args.device_id or get_focused_device_id()
         recall_memory(memory, did)
         return success(
-            f"Recalled '[bold]{memory.name}[/]': "
-            f"{freq_mhz(memory.frequency)} [green]{memory.audio_spec.mode}[/]"
+            f"Recalled '[bold]{safe(memory.name)}[/]': "
+            f"{freq_mhz(memory.frequency)} [green]{safe(memory.audio_spec.mode)}[/]"
         )
 
     def _tags(self) -> str:
@@ -152,7 +152,7 @@ class MemoryCommand(Command):
 
         lines = [f"[bold]{'Tag':<20} {'Count':>5}[/]"]
         for tag, count in sorted(tag_counts.items()):
-            lines.append(f"[dim]{tag:<20}[/] [cyan]{count:>5}[/]")
+            lines.append(f"[dim]{padded(tag, 20)}[/] [cyan]{count:>5}[/]")
         return "\n".join(lines)
 
     def _publish_changed(self) -> None:

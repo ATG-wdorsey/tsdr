@@ -183,24 +183,26 @@ class EventRouter(MixinBase):
 
     @on(DeviceError)
     def handle_device_error(self, message: DeviceError) -> None:
-        self._show_error(f"Device error ({message.event.device_id}): {message.event.error}")
+        self._show_error(safe(f"Device error ({message.event.device_id}): {message.event.error}"))
 
     @on(AudioOutputError)
     def handle_audio_error(self, message: AudioOutputError) -> None:
-        self._show_error(f"Audio error ({message.event.source_id}): {message.event.error}")
+        self._show_error(safe(f"Audio error ({message.event.source_id}): {message.event.error}"))
 
     @on(SamplesDropped)
     def handle_samples_dropped(self, message: SamplesDropped) -> None:
         self._show_error(
-            f"Samples dropped ({message.event.device_id}): {message.event.count} samples lost"
+            safe(f"Samples dropped ({message.event.device_id}): {message.event.count} samples lost")
         )
 
     @on(PipelineError)
     def handle_pipeline_error(self, message: PipelineError) -> None:
         logger.error("ui_pipeline_error message=%r", message)
         self._show_error(
-            f"Pipeline error ({message.event.device_id}): "
-            f"{message.event.stage_name}: {message.event.error}"
+            safe(
+                f"Pipeline error ({message.event.device_id}): "
+                f"{message.event.stage_name}: {message.event.error}"
+            )
         )
 
     @on(RecordingFinished)

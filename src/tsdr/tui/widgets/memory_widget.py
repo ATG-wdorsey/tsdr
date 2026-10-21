@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from rich.markup import escape
 from rich.segment import Segment, Segments
 from rich.style import Style
 from rich.text import Text
@@ -20,6 +19,7 @@ from tsdr.core.sdr.exceptions import SDRException
 from tsdr.core.units import format_hz
 from tsdr.tui.commands._format import freq_mhz
 from tsdr.tui.inline_edit import InlineEditor
+from tsdr.tui.markup import escape
 from tsdr.tui.pause import PAUSED_HINT, focused_paused
 from tsdr.tui.widgets.panel import PanelWidget, set_orientation_classes
 

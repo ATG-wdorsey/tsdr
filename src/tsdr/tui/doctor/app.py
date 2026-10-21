@@ -46,6 +46,7 @@ from tsdr.tui.doctor.checks import (
 from tsdr.tui.doctor.export import write_report
 from tsdr.tui.doctor.logbuffer import log_lines
 from tsdr.tui.doctor.tone import TonePlayer
+from tsdr.tui.markup import escape
 from tsdr.tui.tty import (
     TTYWindowSpec,
     capabilities,
@@ -82,7 +83,8 @@ def _results_markup(results: list[CheckResult]) -> str:
     lines = []
     for r in results:
         color = _STATUS_COLOR[r.status]
-        lines.append(f"[{color}]\\[{_MARKER[r.status]}][/] {r.name:<20} {r.summary}")
+        # summaries carry exception texts, paths, device names, the terminal's own reply: escaped (Q158)
+        lines.append(f"[{color}]\\[{_MARKER[r.status]}][/] {r.name:<20} {escape(r.summary)}")
     return "\n".join(lines)
 
 
@@ -107,11 +109,11 @@ def _checker_frame(w: int, h: int) -> np.ndarray:
 
 
 def _os_markup() -> str:
-    return "\n".join(f"{k:<14} {v}" for k, v in os_details().items())
+    return escape("\n".join(f"{k:<14} {v}" for k, v in os_details().items()))
 
 
 def _packages_markup() -> str:
-    return "\n".join(f"{name:<30} {ver}" for name, ver in installed_packages().items())
+    return escape("\n".join(f"{name:<30} {ver}" for name, ver in installed_packages().items()))
 
 
 def _grayscale(t: float) -> tuple[int, int, int]:
@@ -180,6 +182,9 @@ class _GlyphWaterfall(Widget):
 
 
 class DoctorApp(KittyHostMixin, App[None]):
+    # As the main app: the palette's Screenshot notice puts the downloads path into markup unescaped (R65-5)
+    ENABLE_COMMAND_PALETTE = False
+
     CSS = """
     Screen { layout: vertical; }
     TabbedContent { height: 1fr; }
@@ -443,7 +448,9 @@ class DoctorApp(KittyHostMixin, App[None]):
     def action_export(self) -> None:
         path = write_report(self._results)
         logger.info("doctor_export path=%s", path)
-        self.notify(f"Diagnostics written to {path}", title="Exported")
+        self.notify(
+            f"Diagnostics written to {escape(str(path))}", title="Exported"
+        )  # a toast parses markup (R65-1)
 
     def action_copy_logs(self) -> None:
         lines = log_lines()

@@ -18,12 +18,12 @@ from functools import partial
 from typing import Any, overload
 
 from rich.cells import cell_len
-from rich.markup import escape
 from rich.text import Text
 
 from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.radio.decoders.p25 import systems, voice
 from tsdr.radio.decoders.p25.decoder import P25Channel, P25LogEntry, P25Snapshot, rate_text
+from tsdr.tui.markup import escape
 
 VIEWS = ("channels", "talkgroups", "log")
 TITLES = {"channels": "CHANNELS", "talkgroups": "TALKGROUPS", "log": "CALL LOG"}

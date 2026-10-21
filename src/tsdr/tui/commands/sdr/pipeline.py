@@ -6,7 +6,7 @@ from tsdr.core.sdr.config import StageType
 from tsdr.core.sdr.engine import get_engine
 from tsdr.core.sdr.exceptions import SDRException
 from tsdr.radio.registry import demod_profile
-from tsdr.tui.commands._format import freq_mhz, rate_sps, success
+from tsdr.tui.commands._format import freq_mhz, rate_sps, safe, success
 from tsdr.tui.commands.base import Command, CommandParser, Completion
 from tsdr.tui.commands.sdr._utils import device_id_completions, get_focused_device_id
 
@@ -48,7 +48,7 @@ class SDRPipelineCommand(Command):
         context = manager.devices[device_id]
 
         running = bool(context.pipelines)
-        title = f"Pipelines for [bold cyan]{device_id}[/]"
+        title = f"Pipelines for [bold cyan]{safe(device_id)}[/]"
         if not running:
             title += " [dim](not running)[/]"
 
@@ -110,7 +110,7 @@ class SDRPipelineCommand(Command):
                 f"[dim]({profile.modulation})[/]"
             )
         elif stage_type == "RecordStage":
-            return f"[cyan]RecordStage[/] [dim]→[/] {stage._path.name}"
+            return f"[cyan]RecordStage[/] [dim]→[/] {safe(stage._path.name)}"
         else:
             return f"[white]{stage_type}[/]"
 

@@ -11,6 +11,7 @@ from tsdr.tui.commands.registry import MenuItem
 from tsdr.tui.console.highlight import highlight_command
 from tsdr.tui.console.terminal_input import TerminalInput
 from tsdr.tui.keybindings import PLACEHOLDER
+from tsdr.tui.markup import to_text
 from tsdr.tui.model import ConsoleUIState
 
 _MATCH_STYLE = Style(bold=True, color="yellow")
@@ -60,11 +61,11 @@ class ConsoleWidget(Vertical):
             line.append(span_text, style=span_style + Style(bold=True))
         history.write(line)
         if output:
-            history.write(output)
+            history.write(to_text(output, "console"))
 
     def write_info(self, message: str) -> None:
         """Write a line of informational output to the console history."""
-        self.query_one("#console-history", RichLog).write(message)
+        self.query_one("#console-history", RichLog).write(to_text(message, "console"))
 
     def show_autocomplete(self, items: list[MenuItem], selected_index: int) -> None:
         """Show autocomplete suggestions as a floating overlay positioned above the input."""

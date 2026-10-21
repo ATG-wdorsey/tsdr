@@ -50,6 +50,7 @@ from tsdr.core.tuning_state import get_tuning_state
 from tsdr.core.units import format_hz
 from tsdr.radio.registry import DEMODULATOR_CLASSES, DEMODULATORS
 from tsdr.tui._mixin_base import MixinBase
+from tsdr.tui.commands._format import safe
 from tsdr.tui.commands.sdr.p25 import center_on_site
 from tsdr.tui.messages import DeviceStateChanged, FFTUpdate
 
@@ -148,7 +149,7 @@ class TuningMixin(MixinBase):
         try:
             get_engine().update_device_config(device.device_id, spectrum_span=new_span)
         except SDRException as e:
-            self._show_error(str(e))
+            self._show_error(safe(str(e)))
 
     def _toggle_center_tuning(self) -> None:
         device = self._focused()
@@ -163,7 +164,7 @@ class TuningMixin(MixinBase):
             try:
                 self.show_status(center_on_site(device.device_id))
             except SDRException as e:
-                self._show_error(str(e))
+                self._show_error(safe(str(e)))
             return
         new_mode: TuningMode = "free" if device.config.tuning_mode == "center" else "center"
         if new_mode == "center" and not device.device.capabilities.frequency_controllable:
@@ -207,7 +208,7 @@ class TuningMixin(MixinBase):
                 return
             search = start_search(device.device_id)
         except SDRException as e:
-            self._show_error(str(e))
+            self._show_error(safe(str(e)))
             return
         # A tuning step coarser than the channel would blind SEARCH between its grid
         # points; it searches on the mode's automatic step (the tuner shows the grid while
@@ -232,7 +233,7 @@ class TuningMixin(MixinBase):
         try:
             frequency = set_search_edge(device.device_id, edge)
         except SDRException as e:
-            self._show_error(str(e))
+            self._show_error(safe(str(e)))
             return
         where = "lower" if edge == "low" else "upper"
         self.show_status(
@@ -247,7 +248,7 @@ class TuningMixin(MixinBase):
         try:
             frequency = lock_out_channel(device.device_id, permanent=permanent)
         except SDRException as e:
-            self._show_error(str(e))
+            self._show_error(safe(str(e)))
             return
         where = "saved as a memory" if permanent else "this session"
         self.show_status(
@@ -278,7 +279,7 @@ class TuningMixin(MixinBase):
         try:
             on = set_voice_squelch(device.device_id)
         except SDRException as e:
-            self._show_error(str(e))
+            self._show_error(safe(str(e)))
             return
         self.show_status("VSQ on: SEARCH skips transmissions without speech" if on else "VSQ off")
 
@@ -381,7 +382,7 @@ class TuningMixin(MixinBase):
             try:
                 engine.set_audio_demod(device.device_id, prev.spec)
             except SDRException as e:
-                self._show_error(str(e))
+                self._show_error(safe(str(e)))
                 return
         engine.update_device_config(
             device.device_id,
@@ -430,7 +431,7 @@ class TuningMixin(MixinBase):
         rng = device.device.capabilities.frequency_range
         if rng is not None and not (rng[0] <= reg.frequency <= rng[1]):
             self._show_error(
-                f"Band {stack.band.name}: "
+                f"Band {safe(stack.band.name)}: "
                 f"{format_hz(reg.frequency, interval=1.0, long_suffix=True)} "
                 f"out of device range"
             )
@@ -446,7 +447,7 @@ class TuningMixin(MixinBase):
                 try:
                     engine.set_audio_demod(device.device_id, reg.audio_spec)
                 except SDRException as e:
-                    self._show_error(str(e))
+                    self._show_error(safe(str(e)))
                     return
             try:
                 engine.update_device_config(
@@ -455,13 +456,13 @@ class TuningMixin(MixinBase):
                     channel_bandwidth=int(reg.bandwidth),
                 )
             except SDRException as e:
-                self._show_error(str(e))
+                self._show_error(safe(str(e)))
                 return
         store.set_current_idx(key, new_idx)
         ts.current_band_key = key
         self._publish_tuning_state_changed()
         get_engine().event_bus.publish(BandStackChangedEvent(band_stack=store))
-        self.show_status(f"BAND {stack.band.name} REG {new_idx + 1}/{REGISTERS_PER_BAND}")
+        self.show_status(f"BAND {safe(stack.band.name)} REG {new_idx + 1}/{REGISTERS_PER_BAND}")
 
     def notify_demod_changed(self) -> None:
         """Called when the mode changes via a demod chord: the tuner shows the new mode's step."""

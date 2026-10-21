@@ -2,9 +2,8 @@ from argparse import Namespace
 from dataclasses import fields, is_dataclass
 from typing import Any
 
-from rich.markup import escape
-
 from tsdr.tui.commands.base import Command, CommandParser
+from tsdr.tui.markup import escape
 from tsdr.tui.model.store import get_ui_store
 
 

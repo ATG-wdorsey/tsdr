@@ -18,7 +18,7 @@ from tsdr.core.directory.model import PublicDevice, Source
 from tsdr.core.directory.probe import probe_device
 from tsdr.core.sdr.exceptions import SDRException
 from tsdr.core.units import parse_hz
-from tsdr.tui.commands._format import error, header, safe, success
+from tsdr.tui.commands._format import error, header, padded, safe, success
 from tsdr.tui.commands.base import Command, CommandParser, Completion
 from tsdr.tui.model import Edge
 from tsdr.tui.model.store import UIStore, get_ui_store
@@ -149,14 +149,14 @@ class DirectoryCommand(Command):
         if not result.errors:
             return summary
         failed = "; ".join(
-            f"{source_label(s)} failed: {m}" for s, m in sorted(result.errors.items())
+            safe(f"{source_label(s)} failed: {m}") for s, m in sorted(result.errors.items())
         )
         return f"{summary}\n{error(failed)}"
 
     def _favorite(self, query: str) -> str:
         device = self._resolve(query, cache.cached())
         get_favorites_store().add(device)
-        return success(f"Favorited {_name(device)} [dim]{device.host}[/]")
+        return success(f"Favorited {_name(device)} [dim]{safe(device.host)}[/]")
 
     def _unfavorite(self, query: str) -> str:
         favorites = get_favorites_store()
@@ -173,7 +173,7 @@ class DirectoryCommand(Command):
             src = source_label(f.source)
             endpoint = f.url or f.host
             lines.append(
-                f"[green]★[/] [dim]{src:4}[/] [bold]{safe(f.name)[:28]}[/] [dim]{endpoint}[/]"
+                f"[green]★[/] [dim]{src:4}[/] [bold]{safe(f.name[:28])}[/] [dim]{safe(endpoint)}[/]"
             )
         return "\n".join(lines)
 
@@ -216,7 +216,7 @@ class DirectoryCommand(Command):
     def _ping(self, query: str) -> str:
         device = self._resolve(query, cache.cached())
         label, color = probe_label(probe_device(device), probing=False)
-        return f"{_name(device)} [dim]{device.host}[/] [{color}]{label}[/]"
+        return f"{_name(device)} [dim]{safe(device.host)}[/] [{color}]{label}[/]"
 
     def _resolve(self, query: str, devices: list[_Device]) -> _Device:
         if not devices:
@@ -268,20 +268,21 @@ def _host_completions(
 def _row(d: PublicDevice, favorited: bool) -> str:
     star = "[green]★[/]" if favorited else " "
     src = source_label(d.source)
-    name = safe(d.name)[:24]
-    loc = safe(d.location or "")[:18]
+    # cut, then escape and pad by the text's own length (Q158)
+    name = padded(d.name[:24], 24)
+    loc = padded((d.location or "")[:18], 18)
     users = users_label(d)
     bw = bw_label(bandwidth_hz(d))
     snr = str(d.snr) if d.snr is not None else "-"
     label, color = status_text(d)
     return (
-        f"{star} [dim]{src:4}[/] [bold]{name:<24}[/] [dim]{loc:<18}[/] "
+        f"{star} [dim]{src:4}[/] [bold]{name}[/] [dim]{loc}[/] "
         f"[cyan]{users:>7}[/] [yellow]{bw:>6}[/] [dim]{snr:>3}[/] [{color}]{label}[/]"
     )
 
 
 def _name(d: PublicDevice | FavoriteDevice) -> str:
-    return f"[bold]{safe(d.name)[:32]}[/]"
+    return f"[bold]{safe(d.name[:32])}[/]"
 
 
 def _result_message(result: connect.ConnectResult) -> str:

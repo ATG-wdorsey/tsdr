@@ -1,5 +1,6 @@
 from argparse import Namespace
 
+from tsdr.tui.commands._format import safe
 from tsdr.tui.commands.base import Command, CommandParser, Completion
 from tsdr.tui.model import Edge, UILayout
 from tsdr.tui.model.store import get_ui_store
@@ -67,7 +68,7 @@ class PanelCommand(Command):
 
     def _show(self, panel_id: str) -> str:
         if panel_id not in PANELS:
-            return f"Unknown panel: {panel_id}"
+            return f"Unknown panel: {safe(panel_id)}"
         store = get_ui_store()
         layout = store.model.layout
         edge = _find_edge(layout, panel_id)
@@ -78,7 +79,7 @@ class PanelCommand(Command):
 
     def _hide(self, panel_id: str) -> str:
         if panel_id not in PANELS:
-            return f"Unknown panel: {panel_id}"
+            return f"Unknown panel: {safe(panel_id)}"
         store = get_ui_store()
         layout = store.model.layout
         edge = _find_edge(layout, panel_id)
@@ -92,7 +93,7 @@ class PanelCommand(Command):
 
     def _move(self, panel_id: str, edge: Edge, index: int | None) -> str:
         if panel_id not in PANELS:
-            return f"Unknown panel: {panel_id}"
+            return f"Unknown panel: {safe(panel_id)}"
         store = get_ui_store()
         store.move_panel(panel_id, edge, index=index)
         store.set_panel_active(edge, panel_id)
@@ -126,4 +127,4 @@ def _format_list(layout: UILayout) -> str:
     if layout.hotkeys:
         keys = ", ".join(f"{d}={p}" for d, p in layout.hotkeys)
         lines.append(f"hotkeys: {keys}")
-    return "\n".join(lines)
+    return safe("\n".join(lines))  # the layout as saved in the preferences: plain text

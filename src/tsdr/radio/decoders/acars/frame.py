@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from tsdr.core.events.events import DecodedMessage
+from tsdr.core.markup import escape as _e  # received text into the panel's markup
 from tsdr.radio.decoders.acars import fec
 from tsdr.radio.decoders.acars.constants import (
     DEL,
@@ -68,11 +69,6 @@ class AcarsBlock:
     verified: bool
     label_desc: str
     oooi: Oooi | None
-
-
-def _e(s: str) -> str:
-    """Escape Rich markup in decoder-supplied text ('[' is the only tag opener)."""
-    return s.replace("[", r"\[")
 
 
 def _format_oooi(o: Oooi) -> str:

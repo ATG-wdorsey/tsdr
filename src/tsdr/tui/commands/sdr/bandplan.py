@@ -5,7 +5,7 @@ from tsdr.core.events.events import BandplanChangedEvent
 from tsdr.core.preferences import save_bandplan
 from tsdr.core.sdr.engine import get_engine
 from tsdr.core.sdr.exceptions import ConfigurationError
-from tsdr.tui.commands._format import field, header, success
+from tsdr.tui.commands._format import field, header, padded, safe, success
 from tsdr.tui.commands.base import Command, CommandParser, Completion
 
 
@@ -47,11 +47,12 @@ class BandplanCommand(Command):
         for plan in plans:
             is_active = active is not None and active.filename == plan.filename
             marker = "[bold yellow]*[/]" if is_active else " "
-            file_display = f"{plan.filename}.json"
-            name_md = f"[bold]{plan.name}[/]" if is_active else plan.name
+            name_md = padded(plan.name, 24)
+            if is_active:
+                name_md = f"[bold]{name_md}[/]"
             lines.append(
-                f"{marker} {file_display:<30} {name_md:<24} "
-                f"[dim]{plan.country_code:<12}[/] [cyan]{len(plan.bands)}[/]"
+                f"{marker} {padded(f'{plan.filename}.json', 30)} {name_md} "
+                f"[dim]{padded(plan.country_code, 12)}[/] [cyan]{len(plan.bands)}[/]"
             )
         return "\n".join(lines)
 
@@ -66,7 +67,7 @@ class BandplanCommand(Command):
         save_bandplan(filename)
         self._publish_changed(plan)
         return success(
-            f"Loaded bandplan '[bold]{plan.name}[/]' [dim]([cyan]{len(plan.bands)}[/] bands)[/]"
+            f"Loaded bandplan '[bold]{safe(plan.name)}[/]' [dim]([cyan]{len(plan.bands)}[/] bands)[/]"
         )
 
     def _off(self) -> str:
@@ -83,8 +84,8 @@ class BandplanCommand(Command):
             return "No bandplan loaded"
         return "\n".join(
             [
-                header(f"{plan.name} ({plan.country_name}, {plan.country_code})"),
-                field("author", f"{plan.author_name} <{plan.author_url}>"),
+                header(safe(f"{plan.name} ({plan.country_name}, {plan.country_code})")),
+                field("author", safe(f"{plan.author_name} <{plan.author_url}>")),
                 field("bands", f"[cyan]{len(plan.bands)}[/]"),
             ]
         )

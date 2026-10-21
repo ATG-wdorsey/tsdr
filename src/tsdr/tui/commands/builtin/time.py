@@ -3,7 +3,7 @@ from argparse import Namespace
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from tsdr.core.clock_sync import ClockSyncMonitor, SyncResult, get_clock_sync_monitor
-from tsdr.tui.commands._format import error, success
+from tsdr.tui.commands._format import error, safe, success
 from tsdr.tui.commands.base import Command, CommandParser, Completion
 from tsdr.tui.model.store import get_ui_store
 
@@ -89,12 +89,12 @@ class TimeCommand(Command):
         monitor = get_clock_sync_monitor()
         lines = [
             f"clock      {vis}",
-            f"timezone   {tz_name}",
+            f"timezone   {safe(tz_name)}",
         ]
         if monitor.server is None:
             lines.append("ntp        [dim]off[/]")
         else:
-            lines.append(f"ntp        {monitor.server}")
+            lines.append(f"ntp        {safe(monitor.server)}")
             lines.extend(_ntp_lines(monitor, indent="  "))
         return "\n".join(lines)
 
@@ -106,16 +106,16 @@ class TimeCommand(Command):
         store = get_ui_store()
         if zone is None:
             current = store.model.timezone or "system local"
-            return f"timezone={current}"
+            return f"timezone={safe(current)}"
         if zone == "clear":
             store.update(timezone=None)
             return success("timezone reset to system local")
         try:
             ZoneInfo(zone)
         except ZoneInfoNotFoundError:
-            return error(f"unknown timezone '{zone}'")
+            return error(f"unknown timezone '{safe(zone)}'")
         store.update(timezone=zone)
-        return success(f"timezone set to {zone}")
+        return success(f"timezone set to {safe(zone)}")
 
     def _ntp(self, target: str | None) -> str:
         store = get_ui_store()
@@ -123,7 +123,7 @@ class TimeCommand(Command):
         if target is None:
             if monitor.server is None:
                 return "ntp probe is [dim]off[/]"
-            lines = [f"server   {monitor.server}", *_ntp_lines(monitor, indent="")]
+            lines = [f"server   {safe(monitor.server)}", *_ntp_lines(monitor, indent="")]
             return "\n".join(lines)
         if target == "off":
             store.update(ntp_server=None)
@@ -132,7 +132,7 @@ class TimeCommand(Command):
         server = _DEFAULT_NTP_SERVER if target == "on" else target
         store.update(ntp_server=server)
         monitor.set_server(server)
-        return success(f"ntp probing {server} (first result in a few seconds)")
+        return success(f"ntp probing {safe(server)} (first result in a few seconds)")
 
     def complete(
         self,

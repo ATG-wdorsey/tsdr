@@ -4,7 +4,6 @@ import time
 from itertools import groupby
 from typing import TYPE_CHECKING
 
-from rich.markup import escape
 from textual.reactive import reactive
 from textual.strip import Strip
 from textual.widgets import RichLog
@@ -12,6 +11,7 @@ from textual.widgets import RichLog
 from tsdr.core.events.events import DecodedMessage, DecoderOutputEvent
 from tsdr.core.sdr.device_context import DECODER_HISTORY_MAX
 from tsdr.core.sdr.engine import get_engine
+from tsdr.tui.markup import escape, to_text
 from tsdr.tui.widgets.panel import PanelWidget, set_orientation_classes
 
 if TYPE_CHECKING:
@@ -106,7 +106,10 @@ class DecoderOutputWidget(RichLog, PanelWidget):
             groups.append((run[0], len(run)))
         last = len(groups) - 1
         for i, (msg, count) in enumerate(groups):
-            self.write(_folded(_format_line(protocol, msg), count), scroll_end=(i == last))
+            self.write(
+                to_text(_folded(_format_line(protocol, msg), count), "decoder"),
+                scroll_end=(i == last),
+            )
 
     def _live_text(self) -> str:
         if self._state == "streaming":
@@ -146,7 +149,7 @@ class DecoderOutputWidget(RichLog, PanelWidget):
             del self.lines[-self._live_strips :]
             self._line_cache.clear()  # replaced indices would otherwise render stale
         before = len(self.lines)
-        self.write(content, scroll_end=follow)
+        self.write(to_text(content, "decoder"), scroll_end=follow)
         self._live_strips = len(self.lines) - before
         # RichLog.write only repaints as a side effect of virtual_size changing or a
         # scroll. An in-place last-line edit keeps line count and width the same, so

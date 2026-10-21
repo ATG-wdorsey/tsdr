@@ -34,6 +34,7 @@ from tsdr.core.tuning import resolve_auto_step
 from tsdr.core.tuning_state import get_tuning_state
 from tsdr.core.units import format_hz
 from tsdr.tui.commands._format import format_rate
+from tsdr.tui.markup import escape, to_content
 from tsdr.tui.model.store import get_ui_store
 from tsdr.tui.pause import PAUSED_HINT, focused_paused
 from tsdr.tui.widgets.snr_widget import VSQ_COLOR, SNRWidget
@@ -67,7 +68,9 @@ def _format_signal_info(
         value, unit = format_rate(profile.sample_rate, precision=3)
         lines.append(f"[red bold]Needs ≥ {value} {unit}[/red bold]")
     elif status is not None and status.description:
-        lines.append(f"[dim]{status.description}[/dim]")
+        lines.append(
+            f"[dim]{status.description}[/dim]"
+        )  # markup: each decoder escapes what it received
     return "\n".join(lines)
 
 
@@ -275,7 +278,7 @@ class ClockWidget(Static):
         tz_name = model.timezone
         local = now(ZoneInfo(tz_name)) if tz_name else now()
         utc = now(UTC)
-        tz_short = (local.strftime("%Z") or "LOC")[:4]
+        tz_short = escape((local.strftime("%Z") or "LOC")[:4])  # from the tz database
         sep = "[b]:[/b]" if local.microsecond < 500_000 else " "
 
         monitor = get_clock_sync_monitor()
@@ -409,7 +412,7 @@ class TunerWidget(Vertical):
         self._demod_profile = profile
         status = device.demod_status
         mode_text = _format_signal_info(profile, status, config.sample_rate) if profile else ""
-        self.query_one("#tuner-mode", Static).update(mode_text)
+        self.query_one("#tuner-mode", Static).update(to_content(mode_text, "tuner"))
         meter = self.query_one("#tuner-meter", SNRWidget)
         if profile is not None and status is not None:
             meter.update_quality(status.quality_label, status.quality)
@@ -445,7 +448,7 @@ class TunerWidget(Vertical):
         if ts.current_band_key is not None:
             stack = get_band_stack().get_by_key(ts.current_band_key)
             if stack is not None:
-                band_line = f"[bold]{stack.band.name}[/bold] [dim]band[/dim]"
+                band_line = f"[bold]{escape(stack.band.name)}[/bold] [dim]band[/dim]"
                 reg_line = f"[bold]{stack.current_idx + 1}/3[/bold] [dim]reg[/dim]"
 
         if search is None:
@@ -507,7 +510,7 @@ class TunerWidget(Vertical):
         profile = self._demod_profile
         status = event.demod_status
         mode_text = _format_signal_info(profile, status, self._sample_rate) if profile else ""
-        self.query_one("#tuner-mode", Static).update(mode_text)
+        self.query_one("#tuner-mode", Static).update(to_content(mode_text, "tuner"))
         meter = self.query_one("#tuner-meter", SNRWidget)
         meter.update_quality(status.quality_label, status.quality)
         meter.update_squelch(status.squelch_threshold_db, status.squelch_open)

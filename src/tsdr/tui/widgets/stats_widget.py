@@ -18,7 +18,7 @@ from tsdr.core.units import format_hz
 from tsdr.devices import NetworkDeviceParams
 from tsdr.devices.base import HasJitterBuffer, SpectrumViewStatus
 from tsdr.radio.registry import DEMODULATOR_CLASSES
-from tsdr.tui.commands._format import format_rate
+from tsdr.tui.commands._format import format_rate, safe
 from tsdr.tui.widgets.section_panel import Section, SectionPanel
 from tsdr.tui.widgets.snr_widget import VSQ_COLOR
 
@@ -243,11 +243,12 @@ class StatsWidget(SectionPanel):
         return lines
 
     def _device_lines(self) -> list[str]:
-        lines = [f"[bold]Device:[/bold] {self._device_id}"]
+        # the ID typed or saved, the driver's names, a peer's values: escaped (Q158)
+        lines = [f"[bold]Device:[/bold] {safe(str(self._device_id))}"]
         if self._identity_label is not None:
-            hw = f"[white]{self._identity_label}[/white]"
+            hw = f"[white]{safe(self._identity_label)}[/white]"
             if self._identity_serial is not None:
-                hw += f" [dim]#{self._identity_serial}[/dim]"
+                hw += f" [dim]#{safe(self._identity_serial)}[/dim]"
             lines.append(_row("Hardware:", hw))
         if self._device_state is not None:
             color = _STATE_COLORS[self._device_state]
@@ -274,9 +275,9 @@ class StatsWidget(SectionPanel):
             tuned = format_hz(self._controller_center_frequency, decimals=3, long_suffix=True)
             lines.append(_row("Peer tune:", f"[yellow]{tuned}[/yellow]"))
         if self._controller_gain is not None:
-            lines.append(_row("Peer gain:", f"[yellow]{self._controller_gain}[/yellow]"))
+            lines.append(_row("Peer gain:", f"[yellow]{safe(str(self._controller_gain))}[/yellow]"))
         if self._network_address is not None:
-            lines.append(_row("Endpoint:", f"[white]{self._network_address}[/white]"))
+            lines.append(_row("Endpoint:", f"[white]{safe(self._network_address)}[/white]"))
         return lines
 
     def _signal_lines(self, event: StatsUpdateEvent) -> list[str]:

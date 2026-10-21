@@ -19,6 +19,17 @@ Work on the trunk since 0.5.0, for the next release.
     `p25.sqlite3` (one tsdr writes it; `p25 db`, `--no-p25-db`); `Delete` forgets a talkgroup. A system is taken as
     heard once two of its broadcasts name it.
 
+### Fixed
+
+- Text with square brackets no longer closes tsdr or loses part of itself:
+  - text you type: a frequency on `f`, a command or its arguments, a memory's, a device's or a talkgroup's name;
+  - text received: a station's RDS name, an APRS callsign, a DAB label;
+  - text from elsewhere: a receiver's name or host in the directory, an error message, a path, a sound device's name,
+    `tsdr doctor`'s results.
+
+  Such text now shows as written. Where it reached the status line, the console or a panel, `[/b]` or an unclosed `x[@=`
+  closed the app.
+
 ## [0.5.0] - 2026-10-23
 
 P25 Phase 1: a trunking control channel, voice with IMBE, and trunked calls followed from the control channel, in a P25

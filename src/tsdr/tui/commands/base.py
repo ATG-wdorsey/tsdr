@@ -90,9 +90,10 @@ class Command(ABC):
         except CommandExit as e:
             # Called with no args and argparse complained: show the full help
             # instead of the one-line usage error (readable + discoverable).
+            # argparse's texts are plain and echo what was typed (Q158)
             if not argv and e.status == 2:
-                return parser.format_help().strip()
-            return e.message
+                return safe(parser.format_help().strip())
+            return safe(e.message)
         try:
             return self.run(args)
         except SDRException as e:
@@ -102,7 +103,7 @@ class Command(ABC):
 
     def help_text(self) -> str:
         """Full argparse help for this command, for `run()` to return on no-op input."""
-        return self._build_parser().format_help().strip()
+        return safe(self._build_parser().format_help().strip())
 
     def _build_parser(self) -> CommandParser:
         prog = self._registered_name or self.__class__.__name__

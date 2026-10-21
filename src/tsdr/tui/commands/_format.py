@@ -12,12 +12,18 @@ Conventions used across the command surface:
 
 from collections.abc import Mapping
 
-from rich.markup import escape
+from tsdr.tui.markup import escape
 
 
 def safe(msg: str) -> str:
-    """Escape Rich markup metacharacters. Use for untrusted strings (exception text, file paths)."""
-    return str(escape(msg))
+    """Escape markup for Rich's and Textual's parsers alike. Use for every value our code didn't write: typed, read
+    from a file, received, an exception's text, a path (Q158)."""
+    return escape(msg)
+
+
+def padded(text: str, width: int) -> str:
+    """`text` escaped, padded to `width` by its own length (escaping lengthens it)."""
+    return safe(text) + " " * max(0, width - len(text))
 
 
 def success(msg: str) -> str:
@@ -37,7 +43,7 @@ def fields(items: Mapping[str, str]) -> str:
 
 
 def device_id(did: str) -> str:
-    return f"[bold cyan]{did}[/]"
+    return f"[bold cyan]{safe(did)}[/]"
 
 
 def freq_mhz(hz: float, *, precision: int = 3, width: int = 0) -> str:
