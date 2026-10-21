@@ -18,10 +18,11 @@ from textual import events
 from textual.css.query import NoMatches
 from textual.message import Message
 from textual.reactive import reactive
+from textual.scrollbar import ScrollDown, ScrollTo, ScrollUp
 
 from tsdr.core.events.events import DecoderOutputEvent, StatsUpdateEvent
 from tsdr.radio.decoders.p25.decoder import P25Snapshot, P25Voice, rate_text
-from tsdr.tui.widgets.p25_panel import FOLLOWED, MIN_ROWS, TITLES, VIEWS, P25PanelState
+from tsdr.tui.widgets.p25_panel import FOLLOWED, MIN_ROWS, TITLES, VIEWS, P25PanelState, cut
 from tsdr.tui.widgets.section_panel import Section, SectionPanel, _SectionSurface
 
 _SYSTEM_WIDTH, _QUALITY_WIDTH = 22, 16
@@ -97,6 +98,20 @@ class P25Widget(SectionPanel):
         self._snr_db = event.channel_snr
         self.state.channel_snr = dict(event.channel_snrs)
         self.refresh()
+
+    def on_scroll_up(self, _: ScrollUp) -> None:
+        self._scrolled()
+
+    def on_scroll_down(self, _: ScrollDown) -> None:
+        self._scrolled()
+
+    def on_scroll_to(self, _: ScrollTo) -> None:
+        self._scrolled()
+
+    def _scrolled(self) -> None:
+        """Its scrollbar used (a click or a drag on it, which the scrollbar keeps to itself): the panel's keys, as a click
+        off its rows (Q151)."""
+        self.post_message(self.Clicked(None))
 
     def on_click(self, event: events.Click) -> None:
         """The row drawn under the click, by its key (None: not on a row). The click's place is taken in the render's
@@ -185,9 +200,8 @@ class P25Widget(SectionPanel):
         if snap.capture is not None:
             low, high = snap.capture
             lines.append(f"[dim]capture {low / 1e6:.3f}-{high / 1e6:.3f}[/dim]")
-            if (
-                snap.fit is not None
-            ):  # the site's channels heard don't all fit: what `p25 fit` would set
+            # the site's channels heard don't all fit: what `p25 fit` would set
+            if snap.fit is not None:
                 site_low, site_high, center, rate = snap.fit
                 lines.append(f"[yellow]site {site_low / 1e6:.4f}-{site_high / 1e6:.4f}[/yellow]")
                 lines.append(
@@ -225,6 +239,10 @@ class P25Widget(SectionPanel):
                 f"[dim]◂[/dim] [bold]{TITLES[view]}[/bold] [dim]▸[/dim]{hint}",
                 f"[dim]{' · '.join(extra)}[/dim]",
             ]
+        # the database loading, read-only, failed or busy (Table D): one line, cut to fit
+        db = state.store_line()
+        if db is not None:
+            lines.append(f"[yellow]{escape(cut(db, width))}[/yellow]")
         alert = state.outside_alert(wide)
         if alert is not None:
             lines.append(f"[yellow]{escape(alert[0])}[/yellow]")

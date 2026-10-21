@@ -12,13 +12,16 @@ what a key acts on, the confirmation pending. The widget (`p25_widget.py`) rende
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from functools import partial
+from typing import Any, overload
 
 from rich.cells import cell_len
 from rich.markup import escape
+from rich.text import Text
 
+from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.radio.decoders.p25 import systems, voice
 from tsdr.radio.decoders.p25.decoder import P25Channel, P25LogEntry, P25Snapshot, rate_text
 
@@ -26,6 +29,9 @@ VIEWS = ("channels", "talkgroups", "log")
 TITLES = {"channels": "CHANNELS", "talkgroups": "TALKGROUPS", "log": "CALL LOG"}
 MIN_ROWS = 12
 CONFIRM_S = 5.0
+NAME_MAX = 24  # a name's column at most this wide (in full on the detail line)
+ALIAS_MAX = 64
+_HOLD = " (P25 database loading: applied when it's loaded)"
 FOLLOWED = "cyan"
 # The call log's outcomes as short tags (the legend is in the key list, `?`).
 OUTCOME_TAGS = {
@@ -78,7 +84,7 @@ def tg_encryption(row: systems.Talkgroup | None, pending: bool, wide: bool) -> s
         return "e… look" if wide else "e…"
     if row is None:
         return "?"
-    nonclear = [k for k in row.keys if k[0] != voice.ALGID_CLEAR]
+    nonclear = [k for k in row.key_list() if k[0] != voice.ALGID_CLEAR]
     if nonclear:
         latest = max(nonclear, key=lambda k: k[2])[0]  # the latest key's algorithm (R49-7)
         text = alg_name(latest) if wide else alg_short(latest)
@@ -95,6 +101,11 @@ def tg_encryption(row: systems.Talkgroup | None, pending: bool, wide: bool) -> s
         return "ENC ?" if wide else "ENC?"
     if row.seen_clear_flag or row.keys:
         return "clear" if wide else "clr"
+    # nothing heard of its encryption: RadioReference's mode, a hint only
+    if row.mode in ("DE", "TE"):
+        return "ENC (RR)"
+    if row.mode in ("De", "Te"):
+        return "mix (RR)"
     return "?"
 
 
@@ -120,10 +131,19 @@ class Cell:
     align: str = "<"  # "<" or ">"
     width: int = 0  # padded to this many cells (0: its own)
     style: str = ""
+    cut: int = 0  # may be cut down to this many cells (with an ellipsis) before any cell is dropped; 0: never
+
+
+def cut(text: str, cells: int) -> str:
+    t = Text(text)
+    t.truncate(cells, overflow="ellipsis")
+    plain: str = t.plain
+    return plain
 
 
 def fit(cells: list[Cell], width: int) -> str:
     """The cells that fit `width` (one space between), the lowest priority dropped first, in their order."""
+    cells = list(cells)
     kept = list(range(len(cells)))
 
     def size(idx: list[int]) -> int:
@@ -131,6 +151,13 @@ def fit(cells: list[Cell], width: int) -> str:
             0, len(idx) - 1
         )
 
+    for i in sorted((i for i in kept if cells[i].cut), key=lambda i: cells[i].priority):
+        over = size(kept) - width
+        if over <= 0:
+            break
+        c = cells[i]
+        room = max(c.cut, max(int(cell_len(c.text)), c.width) - over)
+        cells[i] = replace(c, text=cut(c.text, room), width=min(c.width, room))
     for i in sorted(kept, key=lambda i: cells[i].priority):
         if size(kept) <= width:
             break
@@ -154,6 +181,49 @@ class Target:
     group: int
 
 
+class Rows(Sequence["Row"]):
+    """A view's rows, each built when read: a talkgroups view can hold 20,000 (the envelope), of which a refresh reads a
+    page (DESIGN-M4b 14: the panel's reads <= 10 ms)."""
+
+    def __init__(self, ids: list, key: Callable[[Any], object], make: Callable[[Any], Row]) -> None:
+        self._ids, self._key, self._make = ids, key, make
+        self._built: dict[int, Row] = {}
+        self._where: dict[object, int] | None = None
+
+    def __len__(self) -> int:
+        return len(self._ids)
+
+    @overload
+    def __getitem__(self, i: int) -> Row: ...
+
+    @overload
+    def __getitem__(self, i: slice) -> list[Row]: ...
+
+    def __getitem__(self, i: int | slice) -> Row | list[Row]:
+        if isinstance(i, slice):
+            return [self[j] for j in range(*i.indices(len(self._ids)))]
+        if i < 0:
+            i += len(self._ids)
+        if not 0 <= i < len(self._ids):
+            raise IndexError(i)
+        row = self._built.get(i)
+        if row is None:
+            row = self._built[i] = self._make(self._ids[i])
+        return row
+
+    def index_of(self, key: object) -> int | None:
+        if self._where is None:
+            self._where = {self._key(x): i for i, x in enumerate(self._ids)}
+        return self._where.get(key)
+
+
+def index_of(rows: Sequence[Row], key: object) -> int | None:
+    """Where the row with `key` is, or None."""
+    if isinstance(rows, Rows):
+        return rows.index_of(key)
+    return next((i for i, r in enumerate(rows) if r.key == key), None)
+
+
 @dataclass(frozen=True)
 class Row:
     key: object
@@ -172,12 +242,14 @@ class P25PanelState:
         self._index = 0  # where that key was last found
         self.sort_heard = False
         self.whole_system = False  # `t`: the talkgroups of the whole system, not this NAC's
-        self.pending: tuple[bool, tuple[int, int], float] | None = (
-            None  # (all?, system captured, when)
-        )
+        # a confirmation: (True for all, False for none, captured system, when), or ("delete", captured target, when)
+        self.pending: tuple[object, object, float] | None = None
+        # `r`: the target captured and the alias it had (Table E)
+        self.prompt: tuple[Target, str] | None = None
         self.width = 42
         self.shown = MIN_ROWS
         self._alerted: set[int] = set()  # calls already announced outside the capture
+        self._busy_said = False  # the database's busy delay announced
         self.channel_snr: dict[
             int, float
         ] = {}  # the active channels' C/N by granted frequency (the stats stage)
@@ -205,7 +277,8 @@ class P25PanelState:
         """`new:` in the header: the shown system's setting for newly heard talkgroups, the one `N` toggles (review 53,
         R53-5); None when no system is shown."""
         system = self.shown_system()
-        return None if system is None else systems.system_for(*system).follow_new
+        state = systems.get(*system) if system is not None else None
+        return None if state is None else state.follow_new
 
     def nac_system(self) -> tuple[tuple[int, int] | None, str | None]:
         """The system the talkgroups view shows (3.1b): the current one, else the one known system whose control
@@ -226,11 +299,19 @@ class P25PanelState:
         return None, f"NAC {snap.nac:03X} is used by systems {names}"
 
     def _shared_sysid(self, system: tuple[int, int]) -> bool:
-        return sum(1 for s in systems.known() if s.key[1] == system[1]) > 1
+        """Whether another system the panel shows has this system ID (I24): one with a table, the current one, or one
+        the call log names (a system can be shown without a table: while the database loads, or after it failed)."""
+        shown = {s.key for s in systems.known()}
+        snap = self.snapshot
+        if snap is not None:
+            shown |= {e.system for e in snap.log if e.system is not None}
+        if self.system is not None:
+            shown.add(self.system)
+        return sum(1 for key in shown if key[1] == system[1]) > 1
 
     # --- rows ---
 
-    def rows(self) -> list[Row]:
+    def rows(self) -> Sequence[Row]:
         snap = self.snapshot
         if snap is None:
             return []
@@ -242,12 +323,31 @@ class P25PanelState:
         return self._log_rows(snap)
 
     def _state(self, system: tuple[int, int] | None) -> systems.SystemState | None:
-        return systems.system_for(*system) if system is not None else None
+        return systems.get(*system) if system is not None else None
+
+    def _name(self, system: tuple[int, int] | None, group: int) -> str:
+        """The talkgroup's shown name (the alias, else the imported name), or ""."""
+        state = self._state(system)
+        row = state.get(group) if state is not None else None
+        return (row.shown_name or "") if row is not None else ""
+
+    @staticmethod
+    def _name_width(names: list[str]) -> int:
+        """One name column per view, as wide as its longest name (at most NAME_MAX), so the rows' columns line up;
+        none when no row has a name."""
+        return min(NAME_MAX, max((int(cell_len(n)) for n in names), default=0))
+
+    def store_line(self) -> str | None:
+        """The database's state, when there is something to say (Table D): loading, read-only, failed, busy."""
+        store = p25store.get()
+        return store.header() if store is not None else None
 
     def _channel_rows(self, snap: P25Snapshot) -> list[Row]:
         system = self.system
         state = self._state(system)
         out, seen, freqs = [], set(), set()
+        names = {c.call.group: self._name(system, c.call.group) for c in snap.channels}
+        name_w = self._name_width(list(names.values()))
         for c in snap.channels:  # newest first: one row per talkgroup, its latest call (39-F1)
             key = (system, c.call.group)
             if key in seen:
@@ -263,7 +363,9 @@ class P25PanelState:
                     key,
                     Target(system, c.call.group),
                     followed,
-                    partial(self._channel_line, c, snap, snr=snr),
+                    partial(
+                        self._channel_line, c, snap, snr=snr, name=(names[c.call.group], name_w)
+                    ),
                     partial(self._channel_detail, c, snap),
                 )
             )
@@ -287,7 +389,14 @@ class P25PanelState:
             return "?"
         return name(key[0]) + "?" if key is not None else ("clear" if wide else "clr")
 
-    def _channel_line(self, c: P25Channel, snap: P25Snapshot, width: int, snr: float | None) -> str:
+    def _channel_line(
+        self,
+        c: P25Channel,
+        snap: P25Snapshot,
+        width: int,
+        snr: float | None,
+        name: tuple[str, int] = ("", 0),
+    ) -> str:
         call = c.call
         wide = width >= 60
         freq = f"{call.frequency_hz / 1e6:.4f}" if call.frequency_hz is not None else "unknown"
@@ -295,6 +404,7 @@ class P25PanelState:
             Cell("▶" if c.followed else " ", 9),
             Cell(freq, 8, width=8),
             Cell(f"TG {call.group}" if wide else str(call.group), 9, width=8 if wide else 5),
+            Cell(name[0], 2, width=name[1], cut=4),
             Cell("EMERG" if call.emergency else "", 7, style="bold red"),
             Cell(self._call_encryption(c, snap, wide), 6, width=7 if wide else 4),
             Cell(
@@ -311,6 +421,9 @@ class P25PanelState:
     def _channel_detail(self, c: P25Channel, snap: P25Snapshot) -> str:
         call = c.call
         parts = [f"TG {call.group}"]
+        name = self._name(self.system, call.group)
+        if name:
+            parts.append(escape(name))
         if call.frequency_hz is not None:
             parts.append(
                 f"{call.frequency_hz / 1e6:.4f} MHz"
@@ -325,34 +438,45 @@ class P25PanelState:
             )
         return "  ".join(parts)
 
-    def _talkgroup_rows(self, snap: P25Snapshot) -> list[Row]:
+    def _talkgroup_rows(self, snap: P25Snapshot) -> Sequence[Row]:
         system, _ = self.nac_system()
         state = self._state(system)
         if state is None:
             return []
-        rows = state.rows()
         if not self.whole_system and snap.nac is not None:
-            rows = [r for r in rows if any(n == snap.nac for n, _ in r.nacs)]
+            groups = state.groups_on(snap.nac)
+        else:
+            groups = state.groups()
         if self.sort_heard:
-            rows.sort(key=lambda r: -r.last_heard)
-        return [
-            Row(
-                (system, r.group),
-                Target(system, r.group),
-                state.follows(r.group),
-                partial(self._talkgroup_line, r, state, snap),
+            groups.sort(key=lambda g: -(r.last_heard if (r := state.get(g)) is not None else 0.0))
+        name_w = state.name_width(lambda s: int(cell_len(s)), NAME_MAX)
+
+        def make(group: int) -> Row:
+            # deleted since: shown as a row without data
+            r = state.get(group) or systems.Talkgroup(group)
+            return Row(
+                (system, group),
+                Target(system, group),
+                state.follows(group),
+                partial(self._talkgroup_line, r, state, snap, name_w=name_w),
                 partial(self._talkgroup_detail, r, state, snap),
             )
-            for r in rows
-        ]
+
+        return Rows(groups, lambda g: (system, g), make)
 
     def _talkgroup_line(
-        self, r: systems.Talkgroup, state: systems.SystemState, snap: P25Snapshot, width: int
+        self,
+        r: systems.Talkgroup,
+        state: systems.SystemState,
+        snap: P25Snapshot,
+        width: int,
+        name_w: int = 0,
     ) -> str:
         wide = width >= 60
         heard = ago(max(0.0, snap.time - r.last_heard)) if r.calls else "-"
         cells = [
             Cell(f"TG {r.group}" if wide else str(r.group), 9, width=8 if wide else 5),
+            Cell(r.shown_name or "", 2, width=name_w, cut=4),
             Cell(tg_encryption(r, state.pending(r.group), wide), 8, width=13 if wide else 8),
             Cell(heard + (" ago" if wide and r.calls else ""), 6, ">", width=4),
             Cell(f"{r.calls}" + (" calls" if wide else "x"), 5, ">", width=4),
@@ -362,27 +486,43 @@ class P25PanelState:
     def _talkgroup_detail(
         self, r: systems.Talkgroup, state: systems.SystemState, snap: P25Snapshot
     ) -> str:
-        parts = [f"TG {r.group}", "followed" if state.follows(r.group) else "not followed"]
+        parts = [f"TG {r.group}"]
+        if r.alias:
+            parts.append(escape(r.alias))
+        if r.name and r.name != r.alias:
+            parts.append(("RR " if r.alias else "") + escape(r.name))
+        if r.description:
+            parts.append(escape(r.description))
+        parts.append("followed" if state.follows(r.group) else "not followed")
         keys = [
             f"{alg_name(a)} key {k:04X}" + f" {ago(max(0.0, snap.time - t))} ago"
-            for a, k, t in r.keys
+            for a, k, t in r.key_list()
             if a != voice.ALGID_CLEAR
         ]
         if keys:
             parts.append(", ".join(keys))
         elif r.keys:
             parts.append("clear")
+        elif r.mode in ("DE", "TE", "De", "Te"):
+            parts.append("ENC (RR)" if r.mode.endswith("E") else "mix (RR)")
+        if r.mode is not None and r.mode.startswith("T"):
+            # a TDMA talkgroup by RadioReference: the grant still decides (R49-8)
+            parts.append("ph2 (RR)")
         if r.flag_wrong:
             parts.append("flag wrong: its flagged calls looked at")
         if state.pending(r.group):
             parts.append("rescan pending")
         if r.nacs:
-            parts.append("NAC " + ",".join(f"{n:03X}" for n, _ in r.nacs))
+            parts.append("NAC " + ",".join(f"{n:03X}" for n, _ in r.nac_list()))
+        if r.category:
+            parts.append(escape(r.category))
         return "  ".join(parts)
 
     def _log_rows(self, snap: P25Snapshot) -> list[Row]:
         current = self.system
         out = []
+        names = {(e.system, e.group): self._name(e.system, e.group) for e in snap.log}
+        name_w = self._name_width(list(names.values()))
         for e in reversed(snap.log):
             state = self._state(e.system)
             followed = state.follows(e.group) if state is not None else snap.follow_new
@@ -391,18 +531,25 @@ class P25PanelState:
                     ("log", e.cid, e.start),
                     Target(e.system, e.group),
                     followed,
-                    partial(self._log_line, e, current),
+                    partial(self._log_line, e, current, name=(names[(e.system, e.group)], name_w)),
                     partial(self._log_detail, e),
                 )
             )
         return out
 
-    def _log_line(self, e: P25LogEntry, current: tuple[int, int] | None, width: int) -> str:
+    def _log_line(
+        self,
+        e: P25LogEntry,
+        current: tuple[int, int] | None,
+        width: int,
+        name: tuple[str, int] = ("", 0),
+    ) -> str:
         wide = width >= 60
         other = e.system is not None and e.system != current
         cells = [
             Cell(time.strftime("%H:%M:%S", time.localtime(e.start)), 9, width=8),
             Cell(f"TG {e.group}" if wide else str(e.group), 9, width=8 if wide else 5),
+            Cell(name[0], 2, width=name[1], cut=4),
             Cell(OUTCOME_TAGS.get(e.outcome, e.outcome), 8, width=5),
             Cell(f"{max(0.0, e.end - e.start):.0f}s", 6, ">", width=3),
             Cell("°" if other else "", 8),  # reserved before the optional columns
@@ -416,11 +563,11 @@ class P25PanelState:
         return fit([x for x in cells if x.text or x.width], width)
 
     def _log_detail(self, e: P25LogEntry) -> str:
-        parts = [
-            f"TG {e.group}",
-            time.strftime("%H:%M:%S", time.localtime(e.start)),
-            e.outcome.replace("_", " "),
-        ]
+        parts = [f"TG {e.group}"]
+        name = self._name(e.system, e.group)
+        if name:
+            parts.append(escape(name))
+        parts += [time.strftime("%H:%M:%S", time.localtime(e.start)), e.outcome.replace("_", " ")]
         if e.frequency_hz is not None:
             parts.append(f"{e.frequency_hz / 1e6:.4f} MHz")
         if e.algid is not None:
@@ -436,21 +583,21 @@ class P25PanelState:
 
     # --- the cursor ---
 
-    def cursor(self, rows: list[Row]) -> int | None:
+    def cursor(self, rows: Sequence[Row]) -> int | None:
         """The cursor's row: where its key is now; when that row has gone, the row at its last place (the key kept, so
         an action key won't act on another row unasked)."""
         if not rows:
             return None
-        keys = [r.key for r in rows]
-        if self._key in keys:
-            self._index = keys.index(self._key)
+        i = index_of(rows, self._key) if self._key is not None else None
+        if i is not None:
+            self._index = i
         else:
             self._index = min(self._index, len(rows) - 1)
             if self._key is None:
-                self._key = keys[self._index]
+                self._key = rows[self._index].key
         return self._index
 
-    def _move(self, rows: list[Row], to: int) -> None:
+    def _move(self, rows: Sequence[Row], to: int) -> None:
         if rows:
             self._index = max(0, min(to, len(rows) - 1))
             self._key = rows[self._index].key
@@ -466,26 +613,31 @@ class P25PanelState:
         """A click in the panel: on a row (the key of the row drawn there), the cursor goes to it; elsewhere, or on a
         row since gone, it's re-anchored, as Tab does."""
         rows = self.rows()
-        keys = [r.key for r in rows]
-        if key is not None and key in keys:
-            self._move(rows, keys.index(key))
+        i = index_of(rows, key) if key is not None else None
+        if i is not None:
+            self._move(rows, i)
         else:
             self.anchor()
 
     def _target(self) -> tuple[Target | None, str | None]:
         """The target of an action key: the cursor row's, or None and why (the row has gone: the cursor takes the row
         at its place, for the next key)."""
+        target, why, _ = self._target_row()
+        return target, why
+
+    def _target_row(self) -> tuple[Target | None, str | None, Row | None]:
+        """`_target`, with the cursor's row (read once per key: R58-5)."""
         rows = self.rows()
         i = self.cursor(rows)
         if i is None:
-            return None, "P25: no row here"
+            return None, "P25: no row here", None
         row = rows[i]
         if row.key != self._key:
             self._key = row.key
-            return None, f"P25: that row has gone; the cursor is on TG {row.target.group} now"
+            return None, f"P25: that row has gone; the cursor is on TG {row.target.group} now", None
         if row.target.system is None:
-            return None, "P25: that call's system wasn't known"
-        return row.target, None
+            return None, "P25: that call's system wasn't known", None
+        return row.target, None, row
 
     # --- keys ---
 
@@ -493,16 +645,23 @@ class P25PanelState:
         """One key while the panel has the keys (Table E); a status line, or None."""
         now = time.monotonic() if now is None else now
         if self.pending is not None:
-            on, captured, since = self.pending
+            what, captured, since = self.pending
             self.pending = None
             if now - since < CONFIRM_S:
                 if key != "y":
                     return "P25: cancelled"  # the key does nothing else (R44-8)
-                systems.system_for(*captured).set_all(on)
+                if what == "delete":
+                    assert isinstance(captured, Target) and captured.system is not None
+                    return self._delete(captured)
+                assert isinstance(captured, tuple)
                 where = "" if captured == self.system else f" ({self.system_label(captured)})"
-                if on:
-                    return f"P25: following every talkgroup heard, and newly heard ones{where}"
-                return f"P25: following none, nor newly heard ones{where}"
+                on = bool(what)
+                done = (
+                    f"P25: following every talkgroup heard, and newly heard ones{where}"
+                    if on
+                    else f"P25: following none, nor newly heard ones{where}"
+                )
+                return self._apply(captured, lambda st: st.set_all(on), done)
         rows = self.rows()
         match key:
             case "up" | "k":
@@ -537,9 +696,30 @@ class P25PanelState:
                 system = self.shown_system()
                 if system is None:
                     return "P25: no system yet"
-                state = systems.system_for(*system)
-                state.set_follow_new(not state.follow_new)
-                return f"P25: newly heard talkgroups {'followed' if state.follow_new else 'not followed'}"
+                state = systems.get(*system)
+                snap = self.snapshot
+                on = not (
+                    state.follow_new if state is not None else snap is None or snap.follow_new
+                )
+                return self._apply(
+                    system,
+                    lambda st: st.set_follow_new(on),
+                    f"P25: newly heard talkgroups {'followed' if on else 'not followed'}",
+                )
+            case "delete":
+                target, why = self._target()
+                if target is None:
+                    return why or "P25: no talkgroup here"
+                self.pending = ("delete", target, now)
+                return f"P25: delete TG {target.group}{self._where(target)}? Press y to confirm"
+            case "r":
+                target, why = self._target()
+                if target is None:
+                    return why or "P25: no talkgroup here"
+                state = self._state(target.system)
+                row = state.get(target.group) if state is not None else None
+                self.prompt = (target, (row.alias or "") if row is not None else "")
+                return None
             case "s":
                 self.sort_heard = not self.sort_heard
                 return (
@@ -571,25 +751,82 @@ class P25PanelState:
     def system_label(self, system: tuple[int, int]) -> str:
         return system_name(system, self._shared_sysid(system))
 
+    def _where(self, target: Target) -> str:
+        assert target.system is not None
+        return "" if target.system == self.system else f" ({self.system_label(target.system)})"
+
+    @staticmethod
+    def _apply(
+        system: tuple[int, int], op: Callable[[systems.SystemState], object], done: str
+    ) -> str:
+        """A user's change (DESIGN-M4b 6.3): now, or held while the database loads; the status line says which, and
+        when it won't be saved (read-only, failed)."""
+        applied, _ = systems.user(system, op)
+        if not applied:
+            return done + _HOLD
+        store = p25store.get()
+        notice = store.notice() if store is not None else None
+        # the store's text escaped: it may hold a path or an OS error (R58-3)
+        return done + (f" ({escape(notice)})" if notice else "")
+
     def _toggle(self) -> str:
-        target, why = self._target()
-        if target is None:
+        target, why, row = self._target_row()
+        if target is None or row is None:
             return why or "P25: no talkgroup here"
         assert target.system is not None
-        state = systems.system_for(*target.system)
-        on = not state.follows(target.group)
-        state.set_follow(target.group, on)
-        where = "" if target.system == self.system else f" ({self.system_label(target.system)})"
-        return f"P25: TG {target.group}{where} {'followed' if on else 'not followed'}"
+        # as the row shows it (the table's choice, or the default while the database loads)
+        on = not row.followed
+        return self._apply(
+            target.system,
+            lambda st: st.set_follow(target.group, on),
+            f"P25: TG {target.group}{self._where(target)} {'followed' if on else 'not followed'}",
+        )
 
     def _rescan(self) -> str:
         target, why = self._target()
         if target is None:
             return why or "P25: no talkgroup here"
         assert target.system is not None
-        systems.system_for(*target.system).rescan(target.group)
-        where = "" if target.system == self.system else f" ({self.system_label(target.system)})"
-        return f"P25: TG {target.group}{where}: its next encrypted call is looked at"
+        return self._apply(
+            target.system,
+            lambda st: st.rescan(target.group),
+            f"P25: TG {target.group}{self._where(target)}: its next encrypted call is looked at",
+        )
+
+    def _delete(self, target: Target) -> str:
+        """`y` after Del: the captured target deleted, whatever the rows or the system are by now (D3)."""
+        assert target.system is not None
+        state = self._state(target.system)
+        if state is not None and state.get(target.group) is None:
+            return f"P25: TG {target.group}{self._where(target)} is already gone"
+        return self._apply(
+            target.system,
+            lambda st: st.delete([target.group]),
+            f"P25: TG {target.group}{self._where(target)} deleted (heard again, it starts afresh)",
+        )
+
+    def answer(self, text: str) -> str:
+        """The alias prompt's Enter (7.2): the alias set on the target captured at `r` (empty: cleared)."""
+        if self.prompt is None:
+            return "P25: no alias asked for"
+        target, _ = self.prompt
+        self.prompt = None
+        name = systems.one_line(text).strip()[:ALIAS_MAX]
+        assert target.system is not None
+        done = (
+            f"P25: TG {target.group}{self._where(target)}: alias '{escape(name)}'"  # R58-3
+            if name
+            else f"P25: TG {target.group}{self._where(target)}: alias cleared"
+        )
+        return self._apply(target.system, lambda st: st.set_alias(target.group, name or None), done)
+
+    def cancel_prompt(self) -> None:
+        self.prompt = None
+
+    def prompt_label(self) -> str:
+        assert self.prompt is not None
+        target, _ = self.prompt
+        return f"Alias for TG {target.group}{self._where(target)}: "
 
     # --- the alert ---
 
@@ -635,15 +872,30 @@ class P25PanelState:
         return None
 
     def new_alerts(self) -> list[str]:
-        """Each chosen call outside the capture once, for the status line."""
+        """For the status line, once each: a chosen call outside the capture; the user's changes not saved yet after 5 s
+        (the database busy: Table D)."""
         snap = self.snapshot
         if snap is None:
             return []
         out = []
+        store = p25store.get()
+        busy = store.busy() if store is not None else 0
+        if busy and not self._busy_said:
+            out.append(
+                f"P25: {busy} change{'s' if busy != 1 else ''} not saved yet (database busy)"
+            )
+        self._busy_said = bool(busy)  # said again only after they commit and a new delay begins
         state = self._state(self.system)
         for c in snap.channels:
             call = c.call
-            if c.inside is not False or call.frequency_hz is None or call.cid in self._alerted:
+            # a TDMA call is left out: `c` and `p25 fit` place FDMA channels only (R57-5)
+            tdma = call.slot is not None
+            if (
+                c.inside is not False
+                or call.frequency_hz is None
+                or tdma
+                or call.cid in self._alerted
+            ):
                 continue
             if state is not None and not state.follows(call.group):
                 continue

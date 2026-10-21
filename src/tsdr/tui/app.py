@@ -26,6 +26,7 @@ from tsdr.core.search_control import SearchStepFollower
 from tsdr.core.tracing import log_stats, span
 from tsdr.core.tuning import flush_band_stack_writeback, subscribe_band_stack_writeback
 from tsdr.core.tuning_state import init_tuning_state
+from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.tui.console import CommandInputMixin
 from tsdr.tui.events.engine_prefs_sync import EnginePrefsSync
 from tsdr.tui.events.engine_sync import EngineSync
@@ -72,6 +73,8 @@ class TSDRApp(
             _active_app = self
 
             self._latest_fft_by_device = {}
+            # the P25 database's changes not saved at exit (printed after the TUI closes)
+            self.p25_unsaved = 0
 
             self._saved_prefs = load_preferences()
 
@@ -200,6 +203,9 @@ class TSDRApp(
             get_engine().shutdown(timeout=2.0)
         except Exception as e:  # noqa: BLE001
             logger.error("app_engine_shutdown_failed error=%r", e, exc_info=True)
+        # after the decoders closed (their calls logged, their flushes queued): the final flush, 2 s at most; what
+        # wasn't saved is printed once the terminal is back (`__main__`)
+        self.p25_unsaved = p25store.shutdown()
 
         get_clock_sync_monitor().shutdown()
 

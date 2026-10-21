@@ -123,4 +123,4 @@ def test_a_rescan_is_cleared_only_by_a_call_taken_after_it() -> None:
     assert s.pending(1001)
     s.learn(1001, AES, 7, 3.0, True, s.look(1001))
     assert not s.pending(1001) and s.skips_flagged(1001)
-    assert [k[:2] for k in s.get(1001).keys] == [(AES, 7)]
+    assert [k[:2] for k in s.get(1001).key_list()] == [(AES, 7)]

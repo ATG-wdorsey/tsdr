@@ -137,7 +137,8 @@ class DemodulatorStage:
                 # Build before assigning so a failed make_demodulator leaves the old demod intact.
                 new_demod = make_demodulator(spec, config.sample_rate, config.channel_bandwidth)
                 logger.info("demodulator_swapped old=%s new=%s", self.mode_name, new_mode)
-                self._demodulator = new_demod
+                old, self._demodulator = self._demodulator, new_demod
+                old.close()  # leaving its mode (P25: its calls logged, its database flushed)
                 self._demodulator.set_de_emphasis(self._de_emphasis)
                 self.mode_name = new_mode
                 self._last_sample_rate = config.sample_rate
@@ -231,6 +232,10 @@ class DemodulatorStage:
         self._last_sstv_mode = spec.sstv_mode
         self._demodulator.tap_audio = self._decoder is not None
         logger.info("audio_decoder_changed decoder=%s mode=%s", name, self.mode_name)
+
+    def close(self) -> None:
+        """The stage retired (its pipeline removed) or the device's stages closed for good (removed, exit)."""
+        self._demodulator.close()
 
     def reset(self) -> None:
         self._demodulator.reset()

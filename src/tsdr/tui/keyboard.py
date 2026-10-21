@@ -4,6 +4,7 @@ from typing import assert_never
 
 from rich.text import Text
 from textual import events
+from textual.css.query import NoMatches
 from textual.timer import Timer
 
 from tsdr.core.bandplans import find_band_at, get_bandplan_store
@@ -19,7 +20,7 @@ from tsdr.radio.audio_decoders import AUDIO_DECODERS, carried_decoder, with_deco
 from tsdr.radio.decoders.dmr.decoder import AUDIO_SLOT_CHOICES
 from tsdr.radio.dsp.rnnoise import rnnoise_available
 from tsdr.tui._mixin_base import MixinBase
-from tsdr.tui.commands._format import freq_mhz
+from tsdr.tui.commands._format import freq_mhz, safe
 from tsdr.tui.console import ConsoleWidget, TerminalInput
 from tsdr.tui.inline_edit import InlineEditor
 from tsdr.tui.keybindings import (
@@ -52,7 +53,8 @@ CHORD_TIMEOUT_S = 5.0
 FREQUENCY_PROMPT = "Frequency: "
 
 P25_PANEL_HINT = (
-    "P25 panel: ↑↓ rows  ←→ views  space follow  a/n all/none  N new  e rescan  t NAC/all  Tab back"
+    "P25 panel: ↑↓ rows  ←→ views  space follow  a/n all/none  N new  e rescan  t NAC/all  r name  Del delete"
+    "  Tab back"
 )
 
 
@@ -74,6 +76,8 @@ class KeyboardMixin(MixinBase):
     _pending_p25_timer: Timer | None = (
         None  # `a` / `n` in the P25 panel waiting for y (its state holds it)
     )
+    # which prompt the status line's is: "frequency" (`f`), "p25_alias" (`r`)
+    _prompt_kind = "frequency"
     active_inline_editor: InlineEditor | None = None
 
     def on_key(self, event: events.Key) -> None:
@@ -157,7 +161,7 @@ class KeyboardMixin(MixinBase):
                         if not self._run_key_family(event.key):
                             self.show_status(P25_PANEL_HINT)
                     except SDRException as e:  # as on the global path: the user's to see
-                        self._show_error(str(e))
+                        self._show_error(safe(str(e)))  # escaped as on the console path (R58-3)
                 event.prevent_default()
                 event.stop()
                 return
@@ -182,7 +186,7 @@ class KeyboardMixin(MixinBase):
             try:
                 handled = self._run_action(action)
             except SDRException as e:
-                self._show_error(str(e))
+                self._show_error(safe(str(e)))
                 handled = True
             if handled:
                 event.prevent_default()
@@ -195,7 +199,7 @@ class KeyboardMixin(MixinBase):
         try:
             handled = self._run_key_family(event.key)
         except SDRException as e:
-            self._show_error(str(e))
+            self._show_error(safe(str(e)))
             handled = True
         if handled:
             event.prevent_default()
@@ -366,6 +370,8 @@ class KeyboardMixin(MixinBase):
                 | Action.P25_RESCAN
                 | Action.P25_SORT
                 | Action.P25_SCOPE
+                | Action.P25_ALIAS
+                | Action.P25_DELETE
             ):
                 self._p25_key(action)
             case _:
@@ -409,6 +415,17 @@ class KeyboardMixin(MixinBase):
             widget.state.key("cancel")
             widget.refresh()
             self.show_status("P25: cancelled")
+        if widget is not None and self._widget_at(event.screen_x, event.screen_y) is widget.parent:
+            # the panel's frame (its title and border) is the panel too: the keys, as a click off its rows (Q151)
+            self.on_p25_widget_clicked(P25Widget.Clicked(None))
+
+    def _widget_at(self, x: int, y: int) -> object | None:
+        """The widget drawn at a screen position (a click reaching the app names its screen, not its widget)."""
+        try:
+            widget: object = self.screen.get_widget_at(x, y)[0]
+        except NoMatches:
+            return None
+        return widget
 
     def on_p25_widget_clicked(self, message: P25Widget.Clicked) -> None:
         """A click in the P25 panel gives it the keys, the cursor to the row clicked; not while the console or a
@@ -443,6 +460,8 @@ class KeyboardMixin(MixinBase):
         Action.P25_RESCAN: "e",
         Action.P25_SORT: "s",
         Action.P25_SCOPE: "t",
+        Action.P25_ALIAS: "r",
+        Action.P25_DELETE: "delete",
     }
 
     def _p25_key(self, action: Action) -> None:
@@ -454,6 +473,15 @@ class KeyboardMixin(MixinBase):
         if widget.state.pending is not None:
             self._stop_p25_timer()
             self._pending_p25_timer = self.set_timer(CHORD_TIMEOUT_S, self._cancel_p25_pending)
+        # `r`: the alias on the status line, its target captured
+        if widget.state.prompt is not None:
+            prompt = self._status_prompt()
+            if prompt is None:
+                widget.state.cancel_prompt()
+            else:
+                self._prompt_kind = "p25_alias"
+                get_ui_store().update(status_prompt=widget.state.prompt_label())
+                prompt.open(widget.state.prompt[1], history="p25_alias")
         widget.refresh()
         if message is not None:
             self.show_status(message)
@@ -513,6 +541,7 @@ class KeyboardMixin(MixinBase):
         prompt = self._status_prompt()
         if prompt is None:
             return
+        self._prompt_kind = "frequency"
         get_ui_store().update(status_prompt=FREQUENCY_PROMPT)
         prompt.open()
 
@@ -521,6 +550,9 @@ class KeyboardMixin(MixinBase):
         prompt = self._status_prompt()
         if prompt is None:
             get_ui_store().update(status_prompt=None)
+            return
+        if self._prompt_kind == "p25_alias":
+            self._p25_alias_key(prompt, event)
             return
         if event.key == "escape":
             prompt.close()
@@ -537,6 +569,27 @@ class KeyboardMixin(MixinBase):
         else:
             prompt.edit_key(event)
 
+    def _p25_alias_key(self, prompt: StatusPrompt, event: events.Key) -> None:
+        """The P25 alias prompt (7.2): Enter names the talkgroup captured at `r` (empty: no alias), Escape cancels."""
+        if event.key not in ("enter", "escape"):
+            prompt.edit_key(event)
+            return
+        text = prompt.close().strip()
+        get_ui_store().update(status_prompt=None)
+        self._prompt_kind = "frequency"
+        widget = self._p25_widget()
+        if widget is None or widget.state.prompt is None:
+            self.show_status("P25: the panel has gone; nothing named")
+            return
+        if event.key == "escape":
+            widget.state.cancel_prompt()
+            self.show_status("P25: cancelled")
+            return
+        if text:
+            prompt.remember(text)
+        self.show_status(widget.state.answer(text))
+        widget.refresh()
+
     def _tune_to_entry(self, text: str) -> None:
         try:
             freq_hz = float(parse_dial(text))
@@ -551,7 +604,7 @@ class KeyboardMixin(MixinBase):
         try:
             engine.update_device_config(device.device_id, tuned_frequency=freq_hz)
         except SDRException as e:
-            self._show_error(str(e))
+            self._show_error(safe(str(e)))
             return
         self.show_status(f"Frequency: {freq_mhz(freq_hz)}")
 
@@ -586,7 +639,7 @@ class KeyboardMixin(MixinBase):
                 engine.start_device(device.device_id)
                 self.show_status("Started")
         except SDRException as e:
-            self._show_error(str(e))
+            self._show_error(safe(str(e)))
             return
 
     def _gain_controllable_device(self):
@@ -812,7 +865,7 @@ class KeyboardMixin(MixinBase):
         try:
             engine.set_audio_demod(device.device_id, spec)
         except SDRException as e:
-            self._show_error(str(e))
+            self._show_error(safe(str(e)))
             return
 
         self.notify_demod_changed()

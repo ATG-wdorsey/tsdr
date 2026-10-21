@@ -169,6 +169,10 @@ class Demodulator(ABC):
             return None
         return cls.DEFAULT_CHANNEL_BANDWIDTH
 
+    def close(self) -> None:  # noqa: B027
+        """Leaving this demodulator for good: its stage swaps it or is closed (the pipeline removed, the device's
+        stages closed). P25 logs its calls and flushes its database here."""
+
     def reset(self) -> None:
         self._audio_batches.clear()
         self._tapped.clear()

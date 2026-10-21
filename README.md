@@ -421,7 +421,10 @@ still work:
 - `N`: whether newly heard talkgroups are followed.
 - `e`: look again at the talkgroup's next encrypted call (the keys learned are kept).
 - `s`: sort the talkgroups by number or by last heard.
-- `t`: the talkgroups heard on this NAC, or the whole system's.
+- `t`: the talkgroups heard on this NAC, or the whole system's (imported ones never heard included).
+- `r`: name the talkgroup (an alias, typed on the status line; empty removes it).
+- `Delete`: forget the talkgroup (`y` confirms): its choice, name and what was learned of it; heard again, it starts
+  afresh.
 
 The panel's first line says what the dial is on (control, voice or data channel, with the control channel's
 frequency); the call log shows each call's start time and outcome (the tags are explained in `?`); the active channels
@@ -431,7 +434,22 @@ least 50 kHz from every one of them where it can; when that rate can't hold them
 inside and says that channels at the site's edge stay outside (`p25 fit` also raises the rate).
 
 In the console: `p25 follow <TG>... on|off`, `p25 follow all|none`, `p25 new on|off`, `p25 rescan <TG>... [--forget]`,
-`p25 talkgroups`, and `p25 fit`, which sets the capture's center and rate to hold the site's channels heard.
+`p25 alias <TG> <name>` (or `--clear`), `p25 delete <TG>...`, `p25 talkgroups`, `p25 db`, and `p25 fit`, which sets the
+capture's center and rate to hold the site's channels heard.
+
+**Names from RadioReference:** `p25 import <file>` reads a talkgroup export of a trunked system (its Download menu: the
+columns Decimal, Hex, Alpha Tag, Mode, Description, Tag, Category; CSV or TSV) into the system heard, or the one named
+with `--system <WACN>-<SYSID>` (in hex, as RadioReference shows them). Its alpha tags name the talkgroups (an alias of
+yours comes first), and its modes hint at encryption until the talkgroup's own calls show it (`ENC (RR)`, `mix (RR)`).
+An import never removes a talkgroup; new ones follow the setting for newly heard ones, or `--follow on|off`.
+
+**Kept across sessions:** the systems and sites heard, every talkgroup's choice, names, what was learned of its
+encryption, the NACs it was heard on and when, in `p25.sqlite3` in the configuration directory. Your changes are saved as
+you make them, what the decoder hears every minute and when you leave P25 or exit. A second tsdr running at the same
+time reads the file but doesn't change it, and says so; a file it can't read is left as it is, and P25 then keeps
+everything in memory only (`p25 db` shows the state). `--no-p25-db` keeps it all in memory. Keep `p25.sqlite3` a plain
+file in the configuration directory on a local disk: like any SQLite database, it isn't safe on a network file system
+or under a second name (a link to it from another directory).
 
 ## Configuration and data
 

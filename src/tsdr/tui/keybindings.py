@@ -110,6 +110,8 @@ class Action(StrEnum):
     P25_RESCAN = "p25.rescan"
     P25_SORT = "p25.sort"
     P25_SCOPE = "p25.scope"
+    P25_ALIAS = "p25.alias"
+    P25_DELETE = "p25.delete"
 
 
 @dataclass(frozen=True)
@@ -354,6 +356,8 @@ BINDINGS: tuple[Binding, ...] = (
         ),
         (Action.P25_SORT, ("s",), "Sort the talkgroups by number or by last heard"),
         (Action.P25_SCOPE, ("t",), "Talkgroups: this NAC's, or the whole system's"),
+        (Action.P25_ALIAS, ("r",), "Name the talkgroup: an alias (empty: none)"),
+        (Action.P25_DELETE, ("delete",), "Delete the talkgroup: forget it (y to confirm)"),
     ),
 )
 

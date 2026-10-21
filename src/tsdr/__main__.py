@@ -11,6 +11,7 @@ from tsdr import __version__
 from tsdr.core.storage import config_dir
 from tsdr.core.tracing import log_stats, span
 from tsdr.headless import run_headless
+from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.tui import tty
 from tsdr.tui.app import TSDRApp
 from tsdr.tui.doctor import run_doctor
@@ -91,6 +92,11 @@ uv run tsdr -e "add rtl0 --type rtltcp --host localhost --port 1234 --frequency 
         help="Run without TUI; stream logs to stdout and read commands from stdin",
     )
     parser.add_argument(
+        "--no-p25-db",
+        action="store_true",
+        help="Keep P25's talkgroups and choices in memory only (no p25.sqlite3 in the config directory)",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -138,6 +144,9 @@ def main() -> None:
     if warmup_proc is not None:
         logger.info("numba_warmup_started pid=%d", warmup_proc.pid)
 
+    if not args.no_p25_db:
+        p25store.enable(config_dir())  # opened by the first P25 decoder
+
     mode = "headless" if args.headless else "tui"
     logger.info(
         "tsdr_starting version=%s mode=%s python=%s platform=%s hostname=%s",
@@ -184,6 +193,13 @@ def main() -> None:
     finally:
         log_stats(phase="exit")
         logger.info("tsdr_exited")
+        # done in the app's unmount; this reports it after the TUI has closed
+        unsaved = p25store.shutdown()
+        unsaved = unsaved or app.p25_unsaved
+        if unsaved:
+            print(
+                f"tsdr: {unsaved} P25 database change(s) not saved (see tsdr.log)", file=sys.stderr
+            )
 
 
 if __name__ == "__main__":

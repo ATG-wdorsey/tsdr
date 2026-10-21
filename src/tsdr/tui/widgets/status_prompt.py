@@ -26,6 +26,8 @@ class StatusPrompt(TerminalInput):
     def __init__(self) -> None:
         super().__init__()
         self._histories: dict[str, CommandHistory] = {}
+        # the open prompt's history, when not named by its label
+        self._history_name: str | None = None
 
     def watch_label(self, label: str) -> None:
         self.prompt_segments = [(label, _LABEL_STYLE)]
@@ -33,15 +35,19 @@ class StatusPrompt(TerminalInput):
     @property
     def _history(self) -> CommandHistory:
         # One history per prompt, kept in the config dir beside the console's.
-        name = self.label.strip().rstrip(":").lower() or "prompt"
+        name = self._history_name or self.label.strip().rstrip(":").lower() or "prompt"
         history = self._histories.get(name)
         if history is None:
             history = self._histories[name] = CommandHistory(f"{name}_history")
         return history
 
-    def open(self) -> None:
+    def open(self, value: str = "", history: str | None = None) -> None:
+        """Show the prompt, filled with `value`; `history` names its history when the label varies (an alias prompt
+        names its talkgroup)."""
         self._history_nav = None
-        self.value = ""
+        self._history_name = history
+        self.value = value
+        self.cursor_position = len(value)
         self.active = True
 
     def close(self) -> str:

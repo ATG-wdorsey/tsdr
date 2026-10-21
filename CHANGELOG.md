@@ -7,6 +7,18 @@ git tag (`v0.2.0`, ...); `main` on GitHub always holds the latest release. Versi
 The changes in 0.2.0 were also offered upstream as pull requests; their full descriptions (why, cause, change,
 testing) are in [PRs.md](PRs.md).
 
+## [Unreleased]
+
+Work on the trunk since 0.5.0, for the next release.
+
+### Added
+
+- **P25 Phase 1**, more of it:
+  - names and memory: talkgroup names from a RadioReference export (`p25 import`) and your own aliases (`r`,
+    `p25 alias`); the systems, sites and talkgroups heard, every choice, name and key learned kept across sessions in
+    `p25.sqlite3` (one tsdr writes it; `p25 db`, `--no-p25-db`); `Delete` forgets a talkgroup. A system is taken as
+    heard once two of its broadcasts name it.
+
 ## [0.5.0] - 2026-10-23
 
 P25 Phase 1: a trunking control channel, voice with IMBE, and trunked calls followed from the control channel, in a P25

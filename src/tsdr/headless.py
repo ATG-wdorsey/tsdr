@@ -23,6 +23,7 @@ from tsdr.core.events.events import (
 from tsdr.core.memories import init_memory_store
 from tsdr.core.sdr.engine import SDREngine
 from tsdr.core.tuning_state import init_tuning_state
+from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.tui.commands.base import Command
 from tsdr.tui.commands.registry import COMMANDS, execute
 from tsdr.tui.events.prefs_sync import PREFS_FIELDS, flush_prefs
@@ -176,6 +177,10 @@ def run_headless(startup_commands: list[str]) -> int:
         engine.shutdown(timeout=2.0)
     except Exception as e:  # noqa: BLE001 - last-resort cleanup
         logger.error("headless_shutdown_failed error=%r", e, exc_info=True)
+    # after the decoders closed (their calls logged, their flushes queued): the final flush, 2 s at most
+    unsaved = p25store.shutdown()
+    if unsaved:
+        print(f"tsdr: {unsaved} P25 database change(s) not saved (see tsdr.log)", file=sys.stderr)
 
     get_clock_sync_monitor().shutdown()
 
