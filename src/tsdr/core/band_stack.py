@@ -8,7 +8,7 @@ from collections.abc import Iterator
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from tsdr.core import storage
+from tsdr.core import saved_values, storage
 from tsdr.core.demod_spec import DemodSpec
 
 logger = logging.getLogger(__name__)
@@ -67,12 +67,36 @@ class BandStackStore:
 
     def load(self) -> None:
         data = storage.load_toml(BAND_STACK_FILE)
-        for entry in data.get("bandstack", []):
+        dropped = 0
+        unknown: list[str] = []
+        for entry in storage.tables(data, "bandstack", BAND_STACK_FILE):
             try:
                 stack = BandStack.model_validate(entry)
-                self._stacks[stack.band.key] = stack
             except ValidationError as e:
                 logger.warning("band_stack_entry_invalid error=%r", e)
+                dropped += 1
+                continue
+            registers = []
+            for reg in stack.registers:
+                where = f"{stack.band.name} register {reg.slot + 1}"
+                # an unknown mode stays (the recall skips it), but is told and copied: tuning in the band writes over
+                # it, at startup too (R71-2); unknown sub-settings go
+                if not saved_values.mode_known(reg.audio_spec.mode):
+                    unknown.append(f"{where}: mode {reg.audio_spec.mode!r} (recalled without it)")
+                spec, left = saved_values.spec(reg.audio_spec)
+                if left:
+                    unknown.append(f"{where}: {', '.join(left)} (left out)")
+                    reg = reg.model_copy(update={"audio_spec": spec})
+                registers.append(reg)
+            self._stacks[stack.band.key] = stack.model_copy(update={"registers": tuple(registers)})
+        if unknown:
+            logger.warning("band_stack_settings_unknown left=%r", unknown)
+            storage.keep_copy(BAND_STACK_FILE, f"not known to this version: {'; '.join(unknown)}")
+        if dropped:  # left out: the file as it was is kept (Q170)
+            storage.keep_copy(
+                BAND_STACK_FILE,
+                f"{dropped} band entr{'y' if dropped == 1 else 'ies'} couldn't be read",
+            )
         # Backfill any defaults the user hasn't customized.
         for band in BAND_DEFAULTS:
             self._stacks.setdefault(band.key, BandStack(band=band))

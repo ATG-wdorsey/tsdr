@@ -1,4 +1,5 @@
 import argparse
+import contextlib
 import gc
 import logging
 import platform
@@ -8,6 +9,7 @@ import sys
 from pathlib import Path
 
 from tsdr import __version__
+from tsdr.core import storage
 from tsdr.core.storage import config_dir
 from tsdr.core.tracing import log_stats, span
 from tsdr.headless import run_headless
@@ -27,11 +29,12 @@ _LOGS_KEPT = 5  # tsdr.log and tsdr.log.1 .. .4: the sessions before survive a r
 
 def _rotate_logs(log_path: Path) -> None:
     try:
+        # each move tried: a lookup takes any error for "no file", and the next move would replace it (R71-1's class)
         for i in range(_LOGS_KEPT - 2, 0, -1):
             older = log_path.with_name(f"{log_path.name}.{i}")
-            if older.exists():
+            with contextlib.suppress(FileNotFoundError):
                 older.replace(log_path.with_name(f"{log_path.name}.{i + 1}"))
-        if log_path.exists():
+        with contextlib.suppress(FileNotFoundError):
             log_path.replace(log_path.with_name(f"{log_path.name}.1"))
     except OSError as e:  # a log that can't move is overwritten, as before
         print(f"tsdr: could not keep the previous log: {e}", file=sys.stderr)
@@ -117,6 +120,12 @@ uv run tsdr -e "add rtl0 --type rtltcp --host localhost --port 1234 --frequency 
     return parser
 
 
+def _print_storage_notices() -> None:
+    """What tsdr's files' saves and loads had to say that no screen showed: at exit, headless (Q170, L1)."""
+    for text in storage.take_notices():
+        print(f"tsdr: {text}", file=sys.stderr)
+
+
 def main() -> None:
     args = _build_parser().parse_args()
 
@@ -159,7 +168,9 @@ def main() -> None:
 
     with span("startup"):
         if args.headless:
-            sys.exit(run_headless(args.startup_commands or []))
+            code = run_headless(args.startup_commands or [])
+            _print_storage_notices()
+            sys.exit(code)
 
         # What exists now came from imports (modules, functions, classes) and
         # lives as long as the process. Frozen, later collections skip it,
@@ -200,6 +211,7 @@ def main() -> None:
             print(
                 f"tsdr: {unsaved} P25 database change(s) not saved (see tsdr.log)", file=sys.stderr
             )
+        _print_storage_notices()
 
 
 if __name__ == "__main__":

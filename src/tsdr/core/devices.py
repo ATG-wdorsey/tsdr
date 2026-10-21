@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from tsdr.core import storage
+from tsdr.core import saved_values, storage
 from tsdr.core.demod_spec import DemodSpec
 
 logger = logging.getLogger(__name__)
@@ -60,15 +60,46 @@ class PersistedDevice(BaseModel):
     squelch_hang_ms: float | None = None
 
 
+def _known_specs(device: PersistedDevice) -> tuple[PersistedDevice, list[str]]:
+    """The device's saved demodulator as this version can use it: an unknown mode means demodulation off (the mode kept
+    for the next one, if known), unknown sub-settings left out."""
+    left: list[str] = []
+    update: dict[str, Any] = {}
+    spec = device.audio_spec
+    if spec is not None:
+        if not saved_values.mode_known(spec.mode):
+            left.append(f"mode {spec.mode!r}")
+            update["audio_spec"] = None
+        else:
+            cleaned, names = saved_values.spec(spec)
+            left += names
+            if names:
+                update["audio_spec"] = cleaned
+    if device.kept_mode is not None and not saved_values.mode_known(device.kept_mode):
+        left.append(f"mode {device.kept_mode!r}")
+        update["kept_mode"] = None
+    return (device.model_copy(update=update) if update else device), left
+
+
 class DeviceStore:
     def __init__(self) -> None:
         self._devices: dict[str, PersistedDevice] = {}
+        self._held: dict[str, PersistedDevice] = {}
         self._focused_id: str | None = None
 
     def snapshot(self, devices: list[PersistedDevice], focused: str | None) -> None:
         self._devices = {d.id: d for d in devices}
+        # the devices this version couldn't restore stay in the file (R70-2: a newer version's type, then a rollback)
+        for device_id, device in self._held.items():
+            self._devices.setdefault(device_id, device)
         self._focused_id = focused if focused in self._devices else None
         self.save()
+
+    def hold(self, device: PersistedDevice, why: str) -> None:
+        """A saved device this version couldn't restore: kept in the file, not in the engine, and the user told."""
+        if device.id not in self._held:
+            self._held[device.id] = device
+            storage.notice(f"{DEVICES_FILE}: device {device.id} {why}: kept in the file, not shown")
 
     def all(self) -> list[PersistedDevice]:
         return list(self._devices.values())
@@ -81,12 +112,33 @@ class DeviceStore:
         data = storage.load_toml(DEVICES_FILE)
         focused = data.get("focused")
         self._focused_id = str(focused) if isinstance(focused, str) else None
-        for entry in data.get("device", []):
+        dropped = 0
+        unknown: list[
+            str
+        ] = []  # settings another tsdr version saved that this one doesn't know (round 69)
+        for entry in storage.tables(data, "device", DEVICES_FILE):
+            entry, left = saved_values.device_fields(entry)
             try:
                 device = PersistedDevice.model_validate(entry)
-                self._devices[device.id] = device
             except ValidationError as e:
                 logger.warning("device_entry_invalid error=%r", e)
+                dropped += 1
+                continue
+            device, left_specs = _known_specs(device)
+            left += left_specs
+            if left:
+                unknown.append(f"device {device.id}: {', '.join(left)}")
+            self._devices[device.id] = device
+        if unknown:
+            logger.warning("device_settings_unknown left=%r", unknown)
+            storage.keep_copy(
+                DEVICES_FILE, f"left out, not known to this version: {'; '.join(unknown)}"
+            )
+        if dropped:  # left out: the file as it was is kept (Q170)
+            storage.keep_copy(
+                DEVICES_FILE,
+                f"{dropped} device entr{'y' if dropped == 1 else 'ies'} couldn't be read",
+            )
         if self._focused_id and self._focused_id not in self._devices:
             self._focused_id = None
 

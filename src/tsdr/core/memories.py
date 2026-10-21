@@ -6,7 +6,7 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
-from tsdr.core import storage
+from tsdr.core import saved_values, storage
 from tsdr.core.demod_spec import DemodSpec
 from tsdr.core.sdr.engine import get_engine
 from tsdr.core.tuning import active_demod_spec, save_previous_tune_state
@@ -155,8 +155,10 @@ class MemoryStore:
 
     def load(self) -> None:
         data = storage.load_toml(MEMORIES_FILE)
-        for entry in data.get("memory", []):
-            color = entry.get("color") if isinstance(entry, dict) else None
+        dropped = 0
+        unknown: list[str] = []
+        for entry in storage.tables(data, "memory", MEMORIES_FILE):
+            color = entry.get("color")
             if color is not None:
                 try:
                     if not isinstance(color, str):  # a hand-edited `color = 123` (R67-2)
@@ -168,9 +170,29 @@ class MemoryStore:
                     entry = {k: v for k, v in entry.items() if k != "color"}
             try:
                 memory = Memory.model_validate(entry)
-                self._memories[memory.id] = memory
             except ValidationError as e:
                 logger.warning("memory_entry_invalid error=%r", e)
+                dropped += 1
+                continue
+            # an unknown mode stays (a recall skips a mode it doesn't know), told and copied (R71-2); unknown
+            # sub-settings go (round 69)
+            if not saved_values.mode_known(memory.audio_spec.mode):
+                unknown.append(
+                    f"{memory.name}: mode {memory.audio_spec.mode!r} (recalled without it)"
+                )
+            spec, left = saved_values.spec(memory.audio_spec)
+            if left:
+                unknown.append(f"{memory.name}: {', '.join(left)} (left out)")
+                memory = memory.model_copy(update={"audio_spec": spec})
+            self._memories[memory.id] = memory
+        if unknown:
+            logger.warning("memory_settings_unknown left=%r", unknown)
+            storage.keep_copy(MEMORIES_FILE, f"not known to this version: {'; '.join(unknown)}")
+        if dropped:  # left out: the file as it was is kept before a save writes the rest (Q170)
+            storage.keep_copy(
+                MEMORIES_FILE,
+                f"{dropped} memory entr{'y' if dropped == 1 else 'ies'} couldn't be read",
+            )
 
     def save(self) -> None:
         data = {"memory": [m.model_dump(exclude_none=True) for m in self.all()]}

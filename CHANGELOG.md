@@ -37,7 +37,11 @@ Work on the trunk since 0.5.0, for the next release.
 - A save that fails (a full disk, a read-only folder) leaves the saved file as it was, and says so on the status line
   ("Not saved: memories.toml ..."). Before, a full disk could leave half a file, and every memory was gone at the next
   start. A settings or memories file tsdr can't read is set aside (`memories.toml.unreadable-<date>`), not written
-  over.
+  over. One with entries or values it can't use (a hand edit) loads the rest, and a copy as it was is kept: such a file
+  no longer stops tsdr from starting. A setting another tsdr version saved that this one doesn't know (a decoder, a
+  mode, a sample format), or a timezone this machine lacks, is left out or left unused the same way. A device of a type
+  this version doesn't have stays in the file. Each of these is shown when tsdr starts, and printed when it exits if it happened
+  then.
 
 ## [0.5.0] - 2026-10-23
 

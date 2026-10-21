@@ -61,6 +61,13 @@ def _block_audio_output(monkeypatch: pytest.MonkeyPatch) -> None:
 def _isolate_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Redirect storage to a tmp dir and init the device store so save_device works."""
     monkeypatch.setattr(storage, "config_dir", lambda: tmp_path)
+    # storage's session state (Q170): notices held, files protected or copied
+    for name in ("_notices", "_unshown"):
+        monkeypatch.setattr(storage, name, [])
+    for name in ("_protected", "_copied", "_refused", "_failing"):
+        monkeypatch.setattr(storage, name, set())
+    monkeypatch.setattr(storage, "_notices_dropped", 0)
+    monkeypatch.setattr(storage, "_notice_hook", None)
     init_device_store()
 
 

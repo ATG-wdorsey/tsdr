@@ -5,12 +5,13 @@ import logging
 import math
 from typing import TYPE_CHECKING, Any
 
-from tsdr.core import storage
+from tsdr.core import saved_values, storage
 from tsdr.core.bandplans import get_bandplan_store
 from tsdr.core.demod_spec import DemodSpec, PreviousTuneState
 from tsdr.core.devices import PersistedDevice, get_device_store
 from tsdr.core.sdr.config import FLAC_LEVELS, WFM_DE_EMPHASIS_US, DeviceConfig, PipelineConfig
 from tsdr.core.sdr.engine import get_engine
+from tsdr.core.sdr.exceptions import SDRException
 from tsdr.core.sdr.samples_batch import SampleFormat
 from tsdr.devices import DeviceParams, IQFileParams
 from tsdr.devices.registry import BY_NAME
@@ -67,7 +68,19 @@ def save_engine_config(engine: SDREngine) -> None:
 
 
 def restore_engine_config(prefs: dict[str, Any]) -> None:
-    engine_prefs = prefs.get("engine", {})
+    engine_prefs = storage.section(prefs, "engine", PREFERENCES_FILE)
+    try:
+        _restore_engine_values(engine_prefs)
+    except (
+        TypeError,
+        ValueError,
+        SDRException,
+    ) as e:  # a hand-edited value (Q170, O3): the rest at its defaults
+        logger.warning("preferences_engine_invalid error=%r", e)
+        storage.keep_copy(PREFERENCES_FILE, f"a value in [engine] couldn't be used ({e})")
+
+
+def _restore_engine_values(engine_prefs: dict[str, Any]) -> None:
     if "audio_volume" in engine_prefs:
         get_engine().update_global_config(audio_volume=float(engine_prefs["audio_volume"]))
     if "denoise" in engine_prefs:
@@ -78,6 +91,20 @@ def restore_engine_config(prefs: dict[str, Any]) -> None:
         )
     if engine_prefs.get("flac_level") in FLAC_LEVELS:
         get_engine().update_global_config(flac_level=int(engine_prefs["flac_level"]))
+    # a choice another version has: the engine's own value is used, and the file copied before a save drops it (R71-2,
+    # L70-2)
+    unknown = [
+        f"{key} {engine_prefs[key]!r}"
+        for key, choices in (
+            ("wfm_de_emphasis_us", WFM_DE_EMPHASIS_US),
+            ("flac_level", FLAC_LEVELS),
+        )
+        if key in engine_prefs and engine_prefs[key] not in choices
+    ]
+    if unknown:
+        storage.keep_copy(
+            PREFERENCES_FILE, f"[engine] {', '.join(unknown)} not known to this version: not used"
+        )
 
 
 def _persist_params(params: DeviceParams) -> dict[str, Any]:
@@ -149,8 +176,8 @@ def save_bandplan(filename: str | None) -> None:
 
 def restore_bandplan(prefs: dict[str, Any]) -> None:
     """Activate the saved bandplan. Silent no-op if file no longer exists."""
-    filename = prefs.get("bandplan", {}).get("active")
-    if not filename:
+    filename = storage.section(prefs, "bandplan", PREFERENCES_FILE).get("active")
+    if not isinstance(filename, str) or not filename:
         return
     get_bandplan_store().set_active(filename)
 
@@ -172,7 +199,19 @@ def save_tuning_state(state: TuningState) -> None:
 
 
 def restore_tuning_state(state: TuningState, prefs: dict[str, Any]) -> None:
-    tuning = prefs.get("tuning", {})
+    tuning = storage.section(prefs, "tuning", PREFERENCES_FILE)
+    try:
+        _restore_tuning_values(state, tuning)
+    except (
+        TypeError,
+        ValueError,
+        OverflowError,
+    ) as e:  # a hand-edited value (Q170, O3): the rest at its defaults
+        logger.warning("preferences_tuning_invalid error=%r", e)
+        storage.keep_copy(PREFERENCES_FILE, f"a value in [tuning] couldn't be used ({e})")
+
+
+def _restore_tuning_values(state: TuningState, tuning: dict[str, Any]) -> None:
     steps = tuning.get("steps")
     if isinstance(steps, dict):
         for mode, step in steps.items():
@@ -186,7 +225,19 @@ def restore_tuning_state(state: TuningState, prefs: dict[str, Any]) -> None:
                 state.set_step(mode, float(step))
     prev = tuning.get("previous")
     if isinstance(prev, dict):
-        state.previous = PreviousTuneState.model_validate(prev)
+        previous = PreviousTuneState.model_validate(prev)
+        # saved by another version: an unknown mode drops it (A/B would apply it), unknown sub-settings go (round 69)
+        if not saved_values.mode_known(previous.spec.mode):
+            storage.keep_copy(
+                PREFERENCES_FILE, f"A/B's mode {previous.spec.mode!r} isn't known to this version"
+            )
+        else:
+            spec, left = saved_values.spec(previous.spec)
+            if left:
+                storage.keep_copy(
+                    PREFERENCES_FILE, f"A/B's {', '.join(left)} not known to this version: left out"
+                )
+            state.previous = previous.model_copy(update={"spec": spec})
     if "current_band_key" in tuning:
         state.current_band_key = int(tuning["current_band_key"])
 
@@ -202,12 +253,14 @@ def _build_params(device: PersistedDevice) -> DeviceParams | None:
     dt = BY_NAME.get(device.type)
     if dt is None:
         logger.info("preferences_restore_skipped device=%s type=%s", device.id, device.type)
+        get_device_store().hold(device, f"has a type this version doesn't know ({device.type!r})")
         return None
     names = {f.name for f in dataclasses.fields(dt.params_cls)}
     persisted = device.model_dump(exclude_none=True)
     kwargs = {n: persisted[n] for n in names if n in persisted}
     if dt.params_cls is IQFileParams and not kwargs.get("path"):
         logger.warning("preferences_iq_file_missing_path device=%s", device.id)
+        get_device_store().hold(device, "has no file path")
         return None
     if "sample_format" in kwargs:
         kwargs["sample_format"] = SampleFormat(kwargs["sample_format"])
@@ -268,15 +321,17 @@ def restore_devices() -> None:
     engine = get_engine()
 
     for device in store.all():
-        params = _build_params(device)
-        if params is None:
-            continue
-        config = _build_device_config(device)
         try:
+            params = _build_params(device)
+            if params is None:
+                continue
+            config = _build_device_config(device)
             engine.add_device(device.id, device.type, params, config)
             logger.info("preferences_device_restored device=%s type=%s", device.id, device.type)
-        except (OSError, ConnectionError, ValueError) as e:
+        # SDRException: `add_device` raises ConfigurationError when the device can't be made (round 69)
+        except (OSError, ConnectionError, ValueError, SDRException) as e:
             logger.warning("preferences_device_restore_failed device=%s error=%r", device.id, e)
+            get_device_store().hold(device, f"couldn't be restored ({e})")
             continue
         _restore_audio_pipeline(engine, device)
 

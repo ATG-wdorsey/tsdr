@@ -1,9 +1,9 @@
 import logging
 import sys
 import traceback
-from pathlib import Path
 from typing import cast
 
+from textual import on
 from textual.app import App, ComposeResult
 
 import tsdr.tui.commands  # noqa: F401  # trigger command self-registration
@@ -37,6 +37,7 @@ from tsdr.tui.events.engine_sync import EngineSync
 from tsdr.tui.events.prefs_sync import PrefsSync
 from tsdr.tui.events.router import EventRouter
 from tsdr.tui.keyboard import KeyboardMixin
+from tsdr.tui.messages import StorageNotice
 from tsdr.tui.model import UIModel
 from tsdr.tui.model.store import UIStore, init_ui_store
 from tsdr.tui.textual_adapter import TextualEventAdapter
@@ -131,7 +132,7 @@ class TSDRApp(
             yield  # pragma: no cover — marks this as a generator
 
     async def on_mount(self) -> None:
-        storage.set_save_failed_hook(self._save_failed)
+        storage.set_notice_hook(self._storage_notice)  # what was held since startup comes now
         with span("on_mount"):
             await self._reconciler.run_initial(derive_tree(self._store.model))
             self.query_one("#command-input").focus()
@@ -149,17 +150,21 @@ class TSDRApp(
         self.set_timer(2.0, self._force_refresh_all)
         self.set_timer(4.0, self._force_refresh_all)
 
-    def _save_failed(self, path: Path, error: OSError) -> None:
-        """storage's notice of a save that failed (Q166, R67-1): on the status line once the current handler is done,
-        so a key's own message ("Memory saved") doesn't hide it."""
-        message = safe(f"Not saved: {path.name} ({error.strerror or error})")
-        app = cast(
-            "App[None]", self
-        )  # mypy doesn't see App's methods on TSDRApp (the mixins' base, `_mixin_base`)
-        try:
-            app.call_from_thread(app.call_later, self._show_error, message)
-        except RuntimeError:  # on the app's own thread
-            app.call_later(self._show_error, message)
+    def _storage_notice(self, text: str) -> bool:
+        """storage's notice hook, from any thread (Q166, Q170): posted, never waited on. False when the app's queue has
+        closed, so storage holds it for the print after exit (R69-13); one taken but never shown is printed too
+        (R71-3)."""
+        # mypy doesn't see App's methods on TSDRApp (the mixins' base, `_mixin_base`)
+        return bool(cast("App[None]", self).post_message(StorageNotice(text)))
+
+    @on(StorageNotice)
+    def _show_storage_notice(self, message: StorageNotice) -> None:
+        """On the status line, and in the console, which keeps it (startup commands can overwrite the status line)."""
+        self._show_error(safe(message.text))
+        console = self._reconciler.get("console")
+        if console is not None:
+            console.write_info(f"[yellow]{safe(message.text)}[/]")  # type: ignore[attr-defined]
+        storage.notice_shown(message.text)
 
     def _force_refresh_all(self) -> None:
         # The startup timers can outlive the screen stack (quick exit, Pilot tests).
@@ -196,7 +201,9 @@ class TSDRApp(
 
     def on_unmount(self) -> None:
         logger.info("app_unmounting")
-        storage.set_save_failed_hook(None)  # the saves at exit: the log only
+        storage.set_notice_hook(
+            None
+        )  # held from now on: `__main__` prints them after the TUI closes (L1)
 
         logger.debug("app_stopping_event_adapter")
         try:

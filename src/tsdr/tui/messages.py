@@ -224,3 +224,13 @@ class TuningStateChanged(Message):
     def __init__(self, event: TuningStateChangedEvent) -> None:
         super().__init__()
         self.event = event
+
+
+class StorageNotice(Message):
+    """What the user must be told about tsdr's files (storage's notice hook: a save failed or refused, a file read
+    badly). Posted, so a thread's save doesn't wait (Q170, L3), and handled after the current handler, so a key's own
+    message doesn't hide it."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.text = text

@@ -114,13 +114,20 @@ class FavoritesStore:
 
     def load(self) -> None:
         data = storage.load_toml(PUBLIC_DEVICES_FILE)
-        for entry in data.get("device", []):
+        dropped = 0
+        for entry in storage.tables(data, "device", PUBLIC_DEVICES_FILE):
             try:
                 fav = FavoriteDevice.model_validate(entry)
                 self._favorites[fav.id] = fav
             except ValidationError as e:
                 logger.warning("favorite_device_invalid error=%r", e)
-        self._flagged = {fid for fid in data.get("flagged", []) if isinstance(fid, str)}
+                dropped += 1
+        if dropped:  # left out: the file as it was is kept (Q170)
+            storage.keep_copy(PUBLIC_DEVICES_FILE, f"{dropped} favorite(s) couldn't be read")
+        flagged = data.get("flagged", [])
+        self._flagged = (
+            {fid for fid in flagged if isinstance(fid, str)} if isinstance(flagged, list) else set()
+        )
 
     def save(self) -> None:
         data: dict[str, Any] = {

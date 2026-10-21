@@ -10,7 +10,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from tsdr.core import storage
+from tsdr.core.preferences import PREFERENCES_FILE
 from tsdr.tui.commands.registry import MenuItem
 
 DecoderKind = Literal["rds", "dab", "adsb", "tetra", "dmr", "p25", "text", "sstv"]
@@ -94,8 +97,16 @@ class UIModel:
     @classmethod
     def initial(cls, prefs: dict[str, Any]) -> UIModel:
         """Build the starting model from load_preferences() output."""
-        ui = prefs.get("ui", {})
+        ui = storage.section(prefs, "ui", PREFERENCES_FILE)
         defaults = cls()
+        try:
+            return cls._from_ui(ui, defaults)
+        except (TypeError, ValueError) as e:  # a hand-edited value (Q170, O3): the defaults
+            storage.keep_copy(PREFERENCES_FILE, f"a value in [ui] couldn't be used ({e})")
+            return defaults
+
+    @classmethod
+    def _from_ui(cls, ui: dict[str, Any], defaults: UIModel) -> UIModel:
         return cls(
             db_min=float(ui["db_min"]) if "db_min" in ui else defaults.db_min,
             db_max=float(ui["db_max"]) if "db_max" in ui else defaults.db_max,
@@ -104,9 +115,25 @@ class UIModel:
             clock_visible=(
                 bool(ui["clock_visible"]) if "clock_visible" in ui else defaults.clock_visible
             ),
-            timezone=_coerce_str(ui.get("timezone")),
+            timezone=_known_timezone(_coerce_str(ui.get("timezone"))),
             ntp_server=_coerce_str(ui.get("ntp_server")),
         )
+
+
+def _known_timezone(name: str | None) -> str | None:
+    """A timezone this machine's tzdata has; else local time (round 69: a config from a machine with newer tzdata
+    stopped tsdr at mount), the file copied before a save drops it."""
+    if name is None:
+        return None
+    try:
+        ZoneInfo(name)
+    except ZoneInfoNotFoundError, ValueError:
+        storage.keep_copy(
+            PREFERENCES_FILE,
+            f"timezone {name!r} isn't known on this machine: the clock shows local time",
+        )
+        return None
+    return name
 
 
 def focused_device(model: UIModel) -> DeviceUIState | None:
@@ -117,12 +144,13 @@ def focused_device(model: UIModel) -> DeviceUIState | None:
 def _coerce_layout(value: object) -> UILayout:
     if not isinstance(value, dict):
         return DEFAULT_LAYOUT
+    unknown: list[str] = []
     try:
         strips_raw = value.get("strips_visible", DEFAULT_LAYOUT.strips_visible)
         layout = UILayout(
-            left=_coerce_edge(value.get("left")),
-            right=_coerce_edge(value.get("right")),
-            bottom=_coerce_edge(value.get("bottom")),
+            left=_coerce_edge(value.get("left"), unknown),
+            right=_coerce_edge(value.get("right"), unknown),
+            bottom=_coerce_edge(value.get("bottom"), unknown),
             # Hotkeys aren't user-editable in v1, so they're a code-level default
             # rather than persisted state — always take the current default so a
             # renumbering applies to everyone, not just fresh installs.
@@ -131,6 +159,13 @@ def _coerce_layout(value: object) -> UILayout:
         )
     except TypeError, ValueError, KeyError:
         return DEFAULT_LAYOUT
+    if (
+        unknown
+    ):  # another version's panels: the file copied before the [ui] flush drops them (R71-2, R70-4)
+        storage.keep_copy(
+            PREFERENCES_FILE,
+            f"layout panels {', '.join(map(repr, unknown))} not known to this version: left out",
+        )
     return _augment_with_missing_panels(layout)
 
 
@@ -156,7 +191,8 @@ def _augment_with_missing_panels(layout: UILayout) -> UILayout:
     return replace(layout, left=left, right=right, bottom=bottom)
 
 
-def _coerce_edge(value: object) -> EdgePanels:
+def _coerce_edge(value: object, unknown: list[str]) -> EdgePanels:
+    """The edge's panels this version has; the names it lacks go to `unknown`."""
     # Import inside to avoid a tui.model → tui.view import edge.
     from tsdr.tui.view.panels import PANELS  # noqa: PLC0415
 
@@ -165,6 +201,7 @@ def _coerce_edge(value: object) -> EdgePanels:
     panels_raw = value.get("panels", ())
     if isinstance(panels_raw, (list, tuple)):
         panels = tuple(p for p in panels_raw if isinstance(p, str) and p in PANELS)
+        unknown += [p for p in panels_raw if isinstance(p, str) and p and p not in PANELS]
     else:
         panels = ()
     active_raw = value.get("active")
