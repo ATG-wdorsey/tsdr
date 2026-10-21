@@ -39,7 +39,7 @@ from tsdr.radio.decoders.p25.systems import Site, SystemState, Talkgroup, Write,
 logger = logging.getLogger(__name__)
 
 FILE = "p25.sqlite3"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2 (M4b3): the systems' priority and the units table
 # rows per read statement (R49-1; 2,500 since round 58's fixes: a page of the widest rows parsed in one call held the
 # GIL about 60 ms)
 PAGE_ROWS = 2_500
@@ -47,15 +47,31 @@ READ_AHEAD = 1 << 20  # bytes per read of the file's pass in order before the lo
 FLUSH_EVERY_S = 60.0
 BUSY_NOTICE_S = 5.0  # a user's change not committed for this long is shown as not saved yet (R44-5)
 EXIT_WAIT_S = 2.0
+BUSY_TIMEOUT_S = 2.0  # SQLite's busy timeout (6.1); also the longest the migration's backup waits for a lock (R77-1)
+_BACKUP_POLL_S = 0.05  # the backup's tries at a lock taken by another program, and its check for an exit, this often
 _BACKOFF_S = (0.05, 0.1, 0.2, 0.5, 1.0, 2.0)
 _TRANSIENT = {5, 6}  # SQLITE_BUSY, SQLITE_LOCKED (primary result codes)
+# a read that failed for want of writing beside the file (its `-shm`): SQLITE_READONLY, SQLITE_IOERR, SQLITE_CANTOPEN
+_CANT_WRITE_BESIDE = {8, 10, 14}
+ANOTHER_TSDR = "another tsdr has it"
 
-_SCHEMA = """
+_UNITS = """
+CREATE TABLE units (
+    wacn INTEGER NOT NULL, sysid INTEGER NOT NULL, unit INTEGER NOT NULL,
+    first_seen INTEGER, last_seen INTEGER, transmissions INTEGER NOT NULL,
+    last_group INTEGER, last_aff_group INTEGER, last_rfss INTEGER, last_site INTEGER,
+    alias TEXT, watch INTEGER NOT NULL,
+    PRIMARY KEY (wacn, sysid, unit)
+);
+"""
+_SCHEMA = (
+    """
 CREATE TABLE systems (
     wacn INTEGER NOT NULL, sysid INTEGER NOT NULL,
     follow_default INTEGER NOT NULL, follow_new INTEGER NOT NULL,
     first_heard INTEGER NOT NULL, last_heard INTEGER NOT NULL,
     nacs TEXT NOT NULL,
+    priority INTEGER,
     PRIMARY KEY (wacn, sysid)
 );
 CREATE TABLE sites (
@@ -76,8 +92,12 @@ CREATE TABLE talkgroups (
     PRIMARY KEY (wacn, sysid, grp)
 );
 """
+    + _UNITS
+)
+# An older file migrated forward (6.5): each version's step from the one before, one transaction after a backup
+_MIGRATIONS = {2: "ALTER TABLE systems ADD COLUMN priority INTEGER;" + _UNITS}
 _COLUMNS = {
-    "systems": ("wacn", "sysid", "follow_default", "follow_new", "first_heard", "last_heard", "nacs"),
+    "systems": ("wacn", "sysid", "follow_default", "follow_new", "first_heard", "last_heard", "nacs", "priority"),
     "sites": (
         "wacn", "sysid", "site_sysid", "rfss", "site", "cc_hz", "adjacent", "first_heard", "last_heard",
     ),
@@ -86,12 +106,34 @@ _COLUMNS = {
         "first_heard", "last_heard", "calls", "seen_flagged", "seen_clear_flag", "seen_clear_voice", "flag_wrong",
         "keys", "nacs",
     ),
+    "units": (
+        "wacn", "sysid", "unit", "first_seen", "last_seen", "transmissions", "last_group", "last_aff_group",
+        "last_rfss", "last_site", "alias", "watch",
+    ),
 }  # fmt: skip
-_KEYS = {"systems": 2, "sites": 5, "talkgroups": 3}  # the primary key: the leading columns
+_KEYS = {
+    "systems": 2,
+    "sites": 5,
+    "talkgroups": 3,
+    "units": 3,
+}  # the primary key: the leading columns
 # The columns' types as the load checks them (SQLite doesn't enforce a declared type: R58-2): every other column is an
 # integer, NOT NULL unless named here
 _TEXT = {"nacs", "alias", "name", "description", "mode", "tag", "category", "keys"}
-_NULLABLE = {"cc_hz", "follow", "alias", "name", "description", "mode", "tag", "category"}
+_NULLABLE = {"cc_hz", "follow", "alias", "name", "description", "mode", "tag", "category", "priority", "first_seen",
+             "last_seen", "last_group", "last_aff_group", "last_rfss", "last_site"}  # fmt: skip
+
+
+def _columns(table: str, version: int) -> tuple[str, ...]:
+    """A table's columns in a file of schema `version`: version 1 (M4b2's) has no priority and no units table."""
+    if version < 2:
+        if table == "units":
+            return ()
+        if table == "systems":
+            return _COLUMNS[table][:-1]
+    return _COLUMNS[table]
+
+
 # The forms of the `keys` and `nacs` texts tsdr writes: "alg,kid,ms;..." and "nac,ms;..." (ASCII digits; a time may be
 # negative). Every field's digits are bounded, so whatever they admit converts and divides (R62-1: a time of 312 digits
 # overflowed the float in `key_list`): an algorithm or a NAC 1-5 digits, a key ID 1-10, a time 1-16 (tsdr writes 13)
@@ -119,10 +161,9 @@ _DELETE = "DELETE FROM talkgroups WHERE wacn = ? AND sysid = ? AND grp IN (SELEC
 _CLEAR_OVERRIDES = "UPDATE talkgroups SET follow = NULL WHERE wacn = ? AND sysid = ?"
 
 
-def _type_check(table: str) -> str:
+def _type_check(table: str, cols: tuple[str, ...]) -> str:
     """One statement: the key of the first row with a column of the wrong type, if any (run in SQLite: the GIL is
     released meanwhile)."""
-    cols = _COLUMNS[table]
     bad = []
     for c in cols:
         kinds = ["'text'" if c in _TEXT else "'integer'"] + (["'null'"] if c in _NULLABLE else [])
@@ -161,7 +202,7 @@ def _statements(w: Write) -> list[tuple[str, tuple]]:
     if w.kind in ("system", "all"):
         s = w.rows[0]
         row = [
-            *w.key, int(s.follow_default), int(s.follow_new), ms(s.first_heard), ms(s.last_heard), s.nacs,
+            *w.key, int(s.follow_default), int(s.follow_new), ms(s.first_heard), ms(s.last_heard), s.nacs, s.priority,
         ]  # fmt: skip
         out: list[tuple[str, tuple]] = [(_SQL["systems"], (json.dumps([row]),))]
         if w.kind == "all":
@@ -445,7 +486,7 @@ class P25Store:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             os.close(fd)
-            return "another tsdr has it"
+            return ANOTHER_TSDR
         self._lock_fd = fd
         return None
 
@@ -460,10 +501,13 @@ class P25Store:
                 self._db.close()
             self._db = None
 
-    def _read_file(self) -> tuple[int, dict[tuple[int, int], SystemState]]:
+    def _read_file(
+        self, writer: bool, alone: bool
+    ) -> tuple[int, dict[tuple[int, int], SystemState]]:
         """The file checked and read whole through one read-only connection before the writer opens it (R58-2: never
         touched if damaged): its schema version (0: none yet) and its systems' tables. LoadError for a file that must
-        not be touched."""
+        not be touched. `writer`: this tsdr writes it (an older schema then gets the full check before its migration).
+        `alone`: no other tsdr holds the writer's lock (so none writes the file meanwhile)."""
         if not self.path.exists() or self.path.stat().st_size == 0:
             return 0, {}
         # Read through once, in order, so the page reads below find it cached: after a reboot SQLite's own reads, page by
@@ -475,16 +519,41 @@ class P25Store:
         # file than the lock's and the writer's)
         uri = f"{self.path.as_uri()}?mode=ro"
         try:
-            db = sqlite3.connect(uri, uri=True, timeout=2.0, isolation_level=None)
+            return self._read_uri(uri, writer)
+        except LoadError as e:
+            cause = e.__cause__
+            code = getattr(cause, "sqlite_errorcode", None)
+            if (
+                not alone
+                or code is None
+                or code & 0xFF not in _CANT_WRITE_BESIDE
+                or not self._wal_empty()
+            ):
+                raise
+            # R76-1: a WAL file is read through its `-shm`, which SQLite must create (a read-only directory) or grow (a
+            # full disk) even to read. The file a clean exit left is whole and current without it (no `-wal`), and
+            # nobody else writes it: read as immutable (SQLite's answer, wal.html "Read-only databases")
+            logger.warning("p25_db_read_immutable reason=%r", str(e))
+            return self._read_uri(f"{uri}&immutable=1", writer)
+
+    def _wal_empty(self) -> bool:
+        try:
+            return self.path.with_name(self.path.name + "-wal").stat().st_size == 0
+        except FileNotFoundError:
+            return True
+
+    def _read_uri(self, uri: str, writer: bool) -> tuple[int, dict[tuple[int, int], SystemState]]:
+        try:
+            db = sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT_S, isolation_level=None)
         except sqlite3.Error as e:
             raise LoadError(f"unreadable ({e})") from e
         try:
-            version = self._check(db)
-            return version, self._read(db) if version else {}
+            version = self._check(db, writer)
+            return version, self._read(db, version) if version else {}
         finally:
             db.close()  # the snapshot released
 
-    def _check(self, db: sqlite3.Connection) -> int:
+    def _check(self, db: sqlite3.Connection, writer: bool) -> int:
         """The file's integrity and schema version, checked first; it begins the one read transaction the whole load
         reads in (R63-2: page by page, a second tsdr's load mixed commits the writer made meanwhile)."""
         try:
@@ -500,20 +569,82 @@ class P25Store:
             raise LoadError(f"a newer tsdr's (schema {version})")
         if version == 0 and tables:
             raise LoadError("not a tsdr P25 database")
+        if writer and version < SCHEMA_VERSION:
+            # to be migrated: the full check first (R45-3), as a migration rewrites the file; a read-only tsdr never
+            # migrates, so it checks as before (L75-2)
+            try:
+                ok = db.execute("PRAGMA integrity_check").fetchone()[0]
+            except sqlite3.Error as e:
+                raise LoadError(f"unreadable ({e})") from e
+            if ok != "ok":
+                raise LoadError("damaged (integrity_check)")
         return int(version)
 
     def _connect(self, version: int) -> sqlite3.Connection:
-        """The writer's connection: the file made (mode 0600) and its schema written when new; WAL."""
+        """The writer's connection: the file made (mode 0600) and its schema written when new; an older schema migrated
+        forward after a backup (6.5); WAL."""
         if not self.path.exists():
             os.close(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-        db = sqlite3.connect(self.path, isolation_level=None, timeout=2.0, check_same_thread=False)
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("PRAGMA synchronous=NORMAL")
-        if version == 0:  # one transaction: the tables and the version together
-            db.executescript(
-                f"BEGIN IMMEDIATE;{_SCHEMA}PRAGMA user_version={SCHEMA_VERSION};COMMIT;"
-            )
+        db = sqlite3.connect(
+            self.path, isolation_level=None, timeout=BUSY_TIMEOUT_S, check_same_thread=False
+        )
+        try:
+            if 0 < version < SCHEMA_VERSION:
+                self._backup(db, version)  # before anything changes the file (6.1's opening order)
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=NORMAL")
+            if version == 0:  # one transaction: the tables and the version together
+                db.executescript(
+                    f"BEGIN IMMEDIATE;{_SCHEMA}PRAGMA user_version={SCHEMA_VERSION};COMMIT;"
+                )
+            elif (
+                version < SCHEMA_VERSION
+            ):  # one transaction: every step and the new version together
+                steps = "".join(_MIGRATIONS[v] for v in range(version + 1, SCHEMA_VERSION + 1))
+                db.executescript(
+                    f"BEGIN IMMEDIATE;{steps}PRAGMA user_version={SCHEMA_VERSION};COMMIT;"
+                )
+                logger.info("p25_db_migrated schema_from=%d schema_to=%d", version, SCHEMA_VERSION)
+        except sqlite3.Error, OSError:
+            if db.in_transaction:
+                with contextlib.suppress(sqlite3.Error):
+                    db.execute("ROLLBACK")
+            db.close()
+            raise
         return db
+
+    def _backup(self, db: sqlite3.Connection, version: int) -> None:
+        """The file as it is, copied by SQLite's backup API (its WAL's committed contents included) to
+        `p25.sqlite3.v<N>.bak`, private before any data is in it (it holds what the file does: R46-13). A lock held by
+        another program is waited on for BUSY_TIMEOUT_S at most, and an exit ends the wait (R77-1): the API itself
+        retries a lock without limit, which kept a file read whole from being published."""
+        backup = self.directory / f"{FILE}.v{version}.bak"
+        with contextlib.suppress(FileNotFoundError):
+            backup.unlink()  # an earlier one (a link itself, never what it points to: R75-2)
+        deadline = time.monotonic() + BUSY_TIMEOUT_S
+
+        def waited(status: int, _remaining: int, _pages: int) -> None:
+            if status & 0xFF in _TRANSIENT and (self._closed or time.monotonic() >= deadline):
+                raise sqlite3.OperationalError(
+                    "the exit came during the backup"
+                    if self._closed
+                    else "database is locked (at the backup)"
+                )
+
+        try:
+            os.close(os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600))
+            copy = sqlite3.connect(backup, timeout=_BACKUP_POLL_S)
+            try:
+                db.execute(f"PRAGMA busy_timeout={int(_BACKUP_POLL_S * 1000)}")
+                db.backup(copy, progress=waited, sleep=_BACKUP_POLL_S)
+            finally:
+                copy.close()
+                db.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT_S * 1000)}")
+        except sqlite3.Error, OSError:
+            with contextlib.suppress(OSError):
+                backup.unlink()  # a copy cut short isn't one
+            raise
+        logger.info("p25_db_backup schema=%d", version)
 
     def _load(self) -> None:
         """One phase (R47-1): every table read, the systems' tables built, then published at once; the collector paused
@@ -524,15 +655,25 @@ class P25Store:
         gc.disable()
         try:
             try:
-                version, tables = self._read_file()
-                if why_ro is None:
-                    self._db = self._connect(version)
+                version, tables = self._read_file(
+                    writer=why_ro is None, alone=why_ro != ANOTHER_TSDR
+                )
             except (LoadError, sqlite3.Error, OSError) as e:
-                self._close_db()
+                # nothing trustworthy read: memory starts empty
                 self.state, self.reason = "failed", str(e)
                 logger.warning("p25_db_failed reason=%r", self.reason)
                 tables, sink = {}, self._not_saved
             else:
+                if why_ro is None:
+                    try:
+                        self._db = self._connect(version)
+                    except (sqlite3.Error, OSError) as e:
+                        # read whole, but it can't be written (a full disk at the migration's backup, a lock held by
+                        # another program, ...): what was read stays in memory, and the file as it was (R75-1; Table D's
+                        # read-only rule: "migrated in memory only, never written")
+                        self._release()
+                        why_ro = f"can't write it ({e})"
+                        logger.warning("p25_db_unwritable reason=%r", why_ro)
                 if why_ro is None:
                     self.state, sink = "ready", self.put
                 else:
@@ -553,40 +694,44 @@ class P25Store:
             time.monotonic() - t0,
         )
 
-    def _read(self, db: sqlite3.Connection) -> dict[tuple[int, int], SystemState]:
+    def _read(self, db: sqlite3.Connection, version: int) -> dict[tuple[int, int], SystemState]:
         """Every table checked, then read in keyset pages of PAGE_ROWS rows, one statement each (R48-1, R49-1); a child
         row whose system has no row is logged and skipped (R48-2). A value of the wrong type or form is LoadError: the
         file's content is external data (bit rot, a hand edit), checked before anything uses it (R58-2)."""
         for table in _COLUMNS:
-            bad = db.execute(_type_check(table)).fetchone()
+            cols = _columns(table, version)
+            if not cols:
+                continue  # not in this version's file
+            bad = db.execute(_type_check(table, cols)).fetchone()
             if bad is not None:
                 raise LoadError(
                     f"damaged: {_where(table, bad)} holds a value of the wrong type ({table})"
                 )
         try:
-            return self._parse(db)
+            return self._parse(db, version)
         except (ValueError, TypeError, IndexError, ArithmeticError) as e:
             # a backstop: the checks above leave nothing to fail
             raise LoadError(f"damaged: {e}") from e
 
-    def _parse(self, db: sqlite3.Connection) -> dict[tuple[int, int], SystemState]:
+    def _parse(self, db: sqlite3.Connection, version: int) -> dict[tuple[int, int], SystemState]:
         tables: dict[tuple[int, int], SystemState] = {}
         new = tuple.__new__
         keys_ok, nacs_ok = _KEYS_FORM.fullmatch, _NACS_FORM.fullmatch
-        for r in self._pages(db, "systems"):
+        for r in self._pages(db, "systems", _columns("systems", version)):
             if not nacs_ok(r[6]):
                 raise LoadError(f"damaged: {_where('systems', r[:2])} has NACs {r[6][:40]!r}")
             state = SystemState(r[0], r[1])
             state.in_file = True
             state.follow_default, state.follow_new = bool(r[2]), bool(r[3])
             state.first_heard, state.last_heard = r[4] / 1000, r[5] / 1000
+            state.priority = r[7] if len(r) > 7 else None  # version 1: none
             for part in r[6].split(";"):
                 if part:
                     n, t = part.split(",")
                     state.nacs[int(n)] = int(t) / 1000
             tables[(r[0], r[1])] = state
         orphans: dict[str, int] = {}
-        for r in self._pages(db, "sites"):
+        for r in self._pages(db, "sites", _COLUMNS["sites"]):
             owner = tables.get((r[0], r[1]))
             if owner is None:
                 orphans["sites"] = orphans.get("sites", 0) + 1
@@ -594,7 +739,7 @@ class P25Store:
             site = Site(r[2], r[3], r[4], r[5], bool(r[6]), r[7] / 1000, r[8] / 1000)
             owner.sites[(r[2], r[3], r[4])] = site
         has_key = systems._has_key
-        for r in self._pages(db, "talkgroups"):
+        for r in self._pages(db, "talkgroups", _COLUMNS["talkgroups"]):
             owner = tables.get((r[0], r[1]))
             if owner is None:
                 orphans["talkgroups"] = orphans.get("talkgroups", 0) + 1
@@ -617,9 +762,8 @@ class P25Store:
         return tables
 
     @staticmethod
-    def _pages(db: sqlite3.Connection, table: str):
-        """The table's rows as lists, PAGE_ROWS per statement, by its key."""
-        cols = _COLUMNS[table]
+    def _pages(db: sqlite3.Connection, table: str, cols: tuple[str, ...]):
+        """The table's rows (`cols`) as lists, PAGE_ROWS per statement, by its key."""
         key = cols[: _KEYS[table]]
         last: list | None = None
         while True:

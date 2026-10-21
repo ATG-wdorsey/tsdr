@@ -196,3 +196,24 @@ def test_a_clear_call_after_an_encrypted_one_found_by_updates(speech, number, st
         audio += [(i / s.rate, b.samples) for b in decoder.get_audio()]
     assert len(_audio(audio, 2.0, start)) == 0  # the encrypted call: muted, its type learned
     assert len(_audio(audio, start, start + 4.0)) >= 6 * 9 * 160
+
+
+def test_the_priority_talkgroup_takes_the_channel_and_gives_it_back(speech) -> None:
+    # M4b3 (DESIGN-M4b section 8): 2002's call takes the second channel from 1001's long call at once, and 1001's call,
+    # still on the air, is taken again when the channel frees (PAUSED(preempted), Table B rows 2 and 11).
+    systems.clear()
+    systems.system_for(site.WACN, site.SYSID).set_priority(2002)
+    calls = [site.Call(1001, 190, 1.0, ldus=30), site.Call(2002, 210, 2.5, ldus=6)]
+    s = site.Site(calls, duration=11.0, error_hz=500.0, seed=8)
+    iq = s.capture(speech)
+    decoder = P25Decoder(s.rate)
+    decoder.set_tuned_frequency(site.CC_HZ)
+    decoder.set_capture_center(site.CC_HZ)
+    snapshots: list[P25Snapshot] = []
+    for start in range(0, len(iq), 24_000):
+        decoder.demodulate(iq[start : start + 24_000], start / s.rate)
+        snapshots += [m.data for m in decoder.get_messages() if isinstance(m.data, P25Snapshot)]
+    log = {e.group: e for e in snapshots[-1].log}
+    assert log[2002].outcome == "played" and log[2002].ldus >= 5
+    # 1001: about 8 LDUs before 2002's call, more after it gave the channel back (30 sent)
+    assert log[1001].outcome == "played" and 14 <= log[1001].ldus < 30

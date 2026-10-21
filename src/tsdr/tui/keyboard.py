@@ -53,7 +53,8 @@ CHORD_TIMEOUT_S = 5.0
 FREQUENCY_PROMPT = "Frequency: "
 
 P25_PANEL_HINT = (
-    "P25 panel: ↑↓ rows  ←→ views  space follow  a/n all/none  N new  e rescan  t NAC/all  r name  Del delete"
+    "P25 panel: ↑↓ rows  ←→ views  space follow  a/n all/none  N new  e rescan  p priority  t NAC/all  r name"
+    "  Del delete"
     "  Tab back"
 )
 
@@ -368,6 +369,7 @@ class KeyboardMixin(MixinBase):
                 | Action.P25_FOLLOW_NONE
                 | Action.P25_FOLLOW_NEW
                 | Action.P25_RESCAN
+                | Action.P25_PRIORITY
                 | Action.P25_SORT
                 | Action.P25_SCOPE
                 | Action.P25_ALIAS
@@ -458,6 +460,7 @@ class KeyboardMixin(MixinBase):
         Action.P25_FOLLOW_NONE: "n",
         Action.P25_FOLLOW_NEW: "N",
         Action.P25_RESCAN: "e",
+        Action.P25_PRIORITY: "p",
         Action.P25_SORT: "s",
         Action.P25_SCOPE: "t",
         Action.P25_ALIAS: "r",

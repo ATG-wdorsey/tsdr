@@ -2,9 +2,11 @@
 deleted talkgroup stays deleted; a file it can't read is left as it is; a second tsdr on the same file only reads it;
 the user's changes made while it loads are applied in order; the RadioReference import's parsing."""
 
+import errno
 import fcntl
 import os
 import sqlite3
+import threading
 import time
 
 import pytest
@@ -228,8 +230,8 @@ def test_a_load_reads_one_committed_state(tmp_path, monkeypatch, commit_after):
 
     pages = p25store.P25Store._pages
 
-    def interleave(db, table):
-        for i, row in enumerate(pages(db, table)):
+    def interleave(db, table, cols):
+        for i, row in enumerate(pages(db, table, cols)):
             yield row
             if (table, i) == commit_after:
                 none()
@@ -381,3 +383,227 @@ def test_talkgroup_text_fields_parse():
     row = Talkgroup(1, keys="132,7,1500;128,0,2000", nacs="421,1000", has_key=True)
     assert row.key_list() == ((132, 7, 1.5), (128, 0, 2.0)) and row.nac_list() == ((421, 1.0),)
     assert row.latest_key == (132, 7)
+
+
+# M4b2's schema (version 1), as its files are: the starting point of the migration (DESIGN-M4b 6.5)
+_V1_SCHEMA = """
+CREATE TABLE systems (wacn INTEGER NOT NULL, sysid INTEGER NOT NULL, follow_default INTEGER NOT NULL,
+    follow_new INTEGER NOT NULL, first_heard INTEGER NOT NULL, last_heard INTEGER NOT NULL, nacs TEXT NOT NULL,
+    PRIMARY KEY (wacn, sysid));
+CREATE TABLE sites (wacn INTEGER NOT NULL, sysid INTEGER NOT NULL, site_sysid INTEGER NOT NULL, rfss INTEGER NOT NULL,
+    site INTEGER NOT NULL, cc_hz INTEGER, adjacent INTEGER NOT NULL, first_heard INTEGER NOT NULL,
+    last_heard INTEGER NOT NULL, PRIMARY KEY (wacn, sysid, site_sysid, rfss, site));
+CREATE TABLE talkgroups (wacn INTEGER NOT NULL, sysid INTEGER NOT NULL, grp INTEGER NOT NULL, follow INTEGER,
+    alias TEXT, name TEXT, description TEXT, mode TEXT, tag TEXT, category TEXT, first_heard INTEGER NOT NULL,
+    last_heard INTEGER NOT NULL, calls INTEGER NOT NULL, seen_flagged INTEGER NOT NULL,
+    seen_clear_flag INTEGER NOT NULL, seen_clear_voice INTEGER NOT NULL, flag_wrong INTEGER NOT NULL,
+    keys TEXT NOT NULL, nacs TEXT NOT NULL, PRIMARY KEY (wacn, sysid, grp));
+"""
+
+
+def _rows(path) -> dict:
+    db = sqlite3.connect(path)
+    try:
+        names = [
+            r[0]
+            for r in db.execute("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
+        ]
+        return {n: sorted(db.execute(f"SELECT * FROM {n}").fetchall()) for n in names}
+    finally:
+        db.close()
+
+
+def _v1_file(directory):
+    """A version 1 file (M4b2's): its system following newly heard talkgroups not, TG 1001 off and named."""
+    path = directory / p25store.FILE
+    db = sqlite3.connect(path, isolation_level=None)
+    db.executescript(f"BEGIN;{_V1_SCHEMA}PRAGMA user_version=1;COMMIT;")
+    db.execute("INSERT INTO systems VALUES (?, ?, 1, 0, 1000, 2000, '')", A)
+    db.execute(
+        "INSERT INTO talkgroups VALUES (?, ?, 1001, 0, 'Fire', NULL, NULL, NULL, NULL, NULL, 1000, 2000, 3, 0, 0, 0,"
+        " 0, '', '')",
+        A,
+    )
+    db.close()
+    return path
+
+
+def test_a_version_1_file_is_migrated_after_a_backup(tmp_path):
+    # M4b3 (6.5): the priority and the units table, added in one transaction after a copy of the file as it was; the
+    # file's rows kept; the priority then saved like any choice.
+    path = _v1_file(tmp_path)
+    before = _rows(path)
+
+    store = _open(tmp_path)
+    assert store.state == "ready"
+    assert _rows(tmp_path / f"{p25store.FILE}.v1.bak") == before
+    assert os.stat(tmp_path / f"{p25store.FILE}.v1.bak").st_mode & 0o777 == 0o600
+    after = _rows(path)
+    assert [r[:7] for r in after["systems"]] == before["systems"] and after["systems"][0][7] is None
+    assert after["talkgroups"] == before["talkgroups"] and after["units"] == []
+    state = systems.get(*A)
+    assert state is not None and state.get(1001).alias == "Fire" and not state.follows(1001)
+    assert not state.follow_new and state.priority is None
+
+    systems.user(A, lambda s: s.set_priority(1001))  # its follow turned on (Table C row 8)
+    store.run_pending()
+    assert store.shutdown() == 0
+    _open(tmp_path)
+    again = systems.get(*A)
+    assert again is not None and again.priority == 1001 and again.follows(1001)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="a read-only directory doesn't stop root")
+@pytest.mark.parametrize("lock_file", [False, True])
+def test_a_whole_file_in_a_read_only_directory_is_read(tmp_path, lock_file):
+    """R76-1: a clean exit leaves no `-shm`, which SQLite must create to read a WAL file; in a read-only directory the
+    file is read all the same (read-only, the user's choices in memory) and left as it is."""
+    store = _open(tmp_path)
+    st = systems.confirm(A, 1.0)
+    st.heard(1001, 2.0, True, True, 0x1A5)
+    systems.user(A, lambda s: s.set_follow(1001, False))
+    systems.user(A, lambda s: s.set_alias(1001, "x"))
+    store.flush()
+    store.run_pending()
+    assert store.shutdown() == 0
+    path = tmp_path / p25store.FILE
+    assert not path.with_name(path.name + "-shm").exists()
+    lock = tmp_path / f"{p25store.FILE}.lock"
+    if not lock_file:
+        lock.unlink(missing_ok=True)
+    before = path.read_bytes()
+    tmp_path.chmod(0o555)
+    try:
+        store = _open(tmp_path)
+        assert store.state == "read_only"
+        row = systems.get(*A).get(1001)
+        assert row is not None and row.follow is False and row.alias == "x"
+        store.shutdown()
+    finally:
+        tmp_path.chmod(0o755)
+    assert path.read_bytes() == before
+
+
+def test_a_file_read_whole_stays_in_memory_when_it_cant_be_written(tmp_path, monkeypatch):
+    # R75-1: the migration's backup failing (a full disk) discarded the tables read, so every choice and name was lost
+    # for the session; the file is read whole: it stays in memory, read-only, the file as it was.
+    path = _v1_file(tmp_path)
+    before = path.read_bytes()
+
+    def full(store, db, version):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(p25store.P25Store, "_backup", full)
+    store = _open(tmp_path)
+    assert store.state == "read_only"
+    state = systems.get(*A)
+    assert state is not None and state.get(1001).alias == "Fire" and not state.follows(1001)
+    assert path.read_bytes() == before
+
+
+def _locked_after_the_read(monkeypatch, path, holders):
+    """Another program taking the file's lock (SQLite's exclusive locking mode, nothing changed) after the store's whole
+    read, before its backup; its connection kept in `holders`."""
+    read = p25store.P25Store._read_file
+
+    def read_then_lock(store, *args, **kwargs):
+        result = read(store, *args, **kwargs)
+        db = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+        db.execute("PRAGMA locking_mode=EXCLUSIVE")
+        db.execute("BEGIN EXCLUSIVE")
+        db.execute("COMMIT")
+        holders.append(db)
+        return result
+
+    monkeypatch.setattr(p25store.P25Store, "_read_file", read_then_lock)
+
+
+@pytest.mark.parametrize("released", [False, True])
+def test_a_lock_at_the_migrations_backup_is_waited_on_for_the_busy_timeout(
+    tmp_path, monkeypatch, released
+):
+    # R77-1: SQLite's backup API retries a lock without limit, so another program holding the file's lock kept a file
+    # read whole from being published (P25 followed nothing). The backup waits BUSY_TIMEOUT_S, then the file is used
+    # read-only with its tables; a lock released sooner lets the migration go on.
+    path = _v1_file(tmp_path)
+    before = path.read_bytes()
+    holders: list[sqlite3.Connection] = []
+    _locked_after_the_read(monkeypatch, path, holders)
+    monkeypatch.setattr(p25store, "BUSY_TIMEOUT_S", 5.0 if released else 0.3)
+    store = p25store.P25Store(tmp_path)
+    p25store.set_store(store)
+    try:
+        store.open()
+        end = time.monotonic() + 10
+        while not systems.ready() and time.monotonic() < end:  # the tables published
+            if released and holders:
+                time.sleep(0.3)  # into the backup's wait
+                holders.pop().close()
+            time.sleep(0.01)
+        state = systems.get(*A)
+        assert state is not None and state.get(1001).alias == "Fire" and not state.follows(1001)
+        if released:
+            assert store.state == "ready" and (tmp_path / f"{p25store.FILE}.v1.bak").exists()
+        else:
+            assert store.state == "read_only" and "locked" in str(store.reason)
+            assert not (tmp_path / f"{p25store.FILE}.v1.bak").exists()
+    finally:
+        for db in holders:
+            db.close()
+        store.shutdown()
+    if not released:
+        assert path.read_bytes() == before
+
+
+def test_an_exit_during_the_backups_wait_ends_it(tmp_path, monkeypatch):
+    # R77-1: an exit while the backup waited for another program's lock outlived the exit's wait: a partial copy left
+    # as the backup, the writer's lock held to the end of the process.
+    path = _v1_file(tmp_path)
+    before = path.read_bytes()
+    holders: list[sqlite3.Connection] = []
+    _locked_after_the_read(monkeypatch, path, holders)
+    monkeypatch.setattr(p25store, "BUSY_TIMEOUT_S", 60.0)
+    waiting = threading.Event()
+    backup = p25store.P25Store._backup
+
+    def flagged(store, db, version):
+        waiting.set()
+        return backup(store, db, version)
+
+    monkeypatch.setattr(p25store.P25Store, "_backup", flagged)
+    store = p25store.P25Store(tmp_path)
+    p25store.set_store(store)
+    try:
+        store.open()
+        assert waiting.wait(10)
+        time.sleep(0.2)  # into the backup's wait
+        t0 = time.monotonic()
+        store.shutdown()
+        assert time.monotonic() - t0 < p25store.EXIT_WAIT_S
+        assert store._thread is not None and not store._thread.is_alive()
+        assert not (tmp_path / f"{p25store.FILE}.v1.bak").exists()
+        fd = os.open(tmp_path / f"{p25store.FILE}.lock", os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # the writer's lock released
+        finally:
+            os.close(fd)
+    finally:
+        for db in holders:
+            db.close()
+    assert path.read_bytes() == before
+
+
+def test_the_priority_talkgroups_row_is_saved_with_the_priority(tmp_path):
+    # Grid G75-1: a talkgroup heard (its row in memory, not yet flushed) made the priority: the file held the priority
+    # and not the row, so after a kill the priority talkgroup followed the setting for newly heard ones: off.
+    store = _open(tmp_path)
+    st = systems.confirm(A, 1_760_000_000.0)
+    st.heard(1001, 1_760_000_001.0, True, False, 0x1A5)
+    systems.user(A, lambda s: s.set_follow_new(False))
+    systems.user(A, lambda s: s.set_priority(1001))
+    store.run_pending()
+    store._close_db()  # a kill: no flush, no shutdown
+    store._release()
+    _open(tmp_path)
+    again = systems.get(*A)
+    assert again is not None and again.priority == 1001 and again.follows(1001)

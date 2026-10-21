@@ -245,6 +245,11 @@ class P25Command(Command):
             action="store_true",
             help="instead forget what was learned of its encryption (its keys, a flag known wrong)",
         )
+        priority = sub.add_parser(
+            "priority",
+            help="priority <TG>|none: the talkgroup whose calls take the second channel at once (it's followed)",
+        )
+        priority.add_argument("target")
         alias = sub.add_parser("alias", help="alias <TG> <name>, or alias <TG> --clear")
         alias.add_argument("group", type=int)
         alias.add_argument("name", nargs="*")
@@ -264,7 +269,17 @@ class P25Command(Command):
             "fit", help="set the capture's center and rate to hold the site's channels heard"
         )
         sub.add_parser("db", help="the P25 database: its file, its state, what isn't saved")
-        for name in ("follow", "new", "rescan", "alias", "delete", "import", "talkgroups", "fit"):
+        for name in (
+            "follow",
+            "new",
+            "rescan",
+            "priority",
+            "alias",
+            "delete",
+            "import",
+            "talkgroups",
+            "fit",
+        ):
             sub.choices[name].add_argument("--device", dest="device_id")
 
     def run(self, args: Namespace) -> str:
@@ -298,6 +313,17 @@ class P25Command(Command):
             if args.forget:
                 return _change(system, rescan, f"Encryption forgotten: {groups}")
             return _change(system, rescan, f"Looked at again at the next encrypted call: {groups}")
+        if args.subcommand == "priority":
+            if args.target == "none":
+                return _change(system, lambda st: st.set_priority(None), "No priority talkgroup")
+            if not args.target.isdigit():
+                raise SDRException("Usage: p25 priority <TG>, or p25 priority none")
+            (group,) = _groups([int(args.target)])
+            return _change(
+                system,
+                lambda st: st.set_priority(group),
+                f"Priority talkgroup: TG {group} (followed)",
+            )
         if args.subcommand == "alias":
             _groups([args.group])
             name = systems.one_line(" ".join(args.name)).strip()
@@ -379,4 +405,6 @@ class P25Command(Command):
             return device_id_completions(prefix)
         if subcommand == "follow":
             return [Completion(w) for w in ("all", "none", "on", "off") if w.startswith(prefix)]
+        if subcommand == "priority":
+            return [Completion("none")] if "none".startswith(prefix) else []
         return []

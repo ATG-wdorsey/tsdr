@@ -18,6 +18,9 @@ Work on the trunk since 0.5.0, for the next release.
     `p25 alias`); the systems, sites and talkgroups heard, every choice, name and key learned kept across sessions in
     `p25.sqlite3` (one tsdr writes it; `p25 db`, `--no-p25-db`); `Delete` forgets a talkgroup. A system is taken as
     heard once two of its broadcasts name it.
+  - a priority talkgroup per system (`p`, `p25 priority`): its calls take the second channel at once from another
+    talkgroup's call, which is taken again when the channel frees. A database from the version before is updated in
+    place, after a copy (`p25.sqlite3.v1.bak`).
 
 ### Fixed
 

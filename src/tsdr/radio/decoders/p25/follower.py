@@ -7,6 +7,10 @@ its phase, and when it ends. Pure logic: its inputs are the call records, the ch
 - **HOLD:** a transmission under way: from a voice frame to its terminator or the inner decoder's voice timeout.
 - **HANG:** after a transmission, up to HANG_S, the call still followed; another call wanting the channel takes it.
 
+**The priority talkgroup** (DESIGN-M4b section 8) ranks first among the calls wanting the channel, and its playable
+call (not flagged, or its talkgroup's flag known wrong) preempts a call of another talkgroup in WAIT, HOLD or HANG: that
+call is PAUSED(preempted), taken again when the channel frees if still active.
+
 The phase is explicit state, and the timers count from an anchor: the take, or the call's last voice frame since the
 take, whichever is later, so no timer ends a call with time that passed while it wasn't on the channel. A call taken
 again after a pause that had voice before it waits out a hang time from the take rather than ending for want of voice.
@@ -57,6 +61,9 @@ class Follower:
         self._judged: set[tuple[float, int, int]] = set()
         # the system and talkgroup of the latest transmission followed, and when it ended (cleared with the system)
         self.hang: tuple[tuple[int, int] | None, int, float] | None = None
+        # the calls of the priority talkgroup, and those of them that may preempt (`choose`'s, for its ranking)
+        self._priority: Callable[[CallRecord], bool] | None = None
+        self._playable: Callable[[CallRecord], bool] | None = None
 
     def take(self, call: CallRecord, now: float) -> None:
         assert self.call is None
@@ -134,17 +141,21 @@ class Follower:
         calls: Iterable[CallRecord],
         verdict: Callable[[CallRecord], str | None],
         moved: Callable[[CallRecord], bool],
+        priority: Callable[[CallRecord], bool] | None = None,
+        playable: Callable[[CallRecord], bool] | None = None,
     ) -> CallRecord | None:
         """Verdicts for every active call not followed (4.3 step 3), and the best fresh eligible one if the channel
-        would go to it (step 4): free, or in its hang time. The hang talkgroup first within HANG_S of its last
-        transmission, then the newest."""
+        would go to it (step 4): free, in its hang time, or to a call that preempts it (`preempts`). The priority
+        talkgroup's first (`priority`), then the hang talkgroup's within HANG_S of its last transmission, then the
+        newest."""
+        self._priority, self._playable = priority, playable
         busy = self.phase in (WAIT, HOLD)
         best: CallRecord | None = None
         for c in calls:
             if c is self.call or c.state not in (NEVER, PAUSED):
                 continue
             v = verdict(c)
-            if v is None and busy:
+            if v is None and busy and not self.preempts(c):
                 v = "busy"
             if v is not None:
                 c.verdict = v
@@ -153,9 +164,22 @@ class Follower:
                 continue
             if best is None or self._better(c, best, now):
                 best = c
-        return None if busy else best
+        return best
+
+    def preempts(self, c: CallRecord) -> bool:
+        """`c` takes the channel from the call followed, whatever its phase (section 8): the priority talkgroup's playable
+        call, when the call followed isn't the priority talkgroup's."""
+        priority, playable = self._priority, self._playable
+        if priority is None or playable is None or self.call is None:
+            return False
+        return priority(c) and playable(c) and not priority(self.call)
 
     def _better(self, a: CallRecord, b: CallRecord, now: float) -> bool:
+        priority = self._priority
+        if priority is not None:
+            a_prio, b_prio = priority(a), priority(b)
+            if a_prio != b_prio:
+                return a_prio  # the priority talkgroup's first (4.3 step 4)
         hang = self.hang
         if hang is not None and 0.0 <= now - hang[2] <= HANG_S:
             # the hang talkgroup: the same talkgroup of the same system (R52-2: never another system's)

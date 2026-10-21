@@ -420,6 +420,10 @@ still work:
   one shown when you pressed `a` or `n`).
 - `N`: whether newly heard talkgroups are followed.
 - `e`: look again at the talkgroup's next encrypted call (the keys learned are kept).
+- `p`: make the talkgroup the system's priority talkgroup (`p` on it again: none). Its calls take the second channel at
+  once from another talkgroup's call, which is taken again when the channel frees if it's still on the air; a flagged
+  call whose encryption isn't known yet waits its turn. It is followed, marked `P` in every view, and named in the
+  header; turning it off, `n` and `Delete` clear it.
 - `s`: sort the talkgroups by number or by last heard.
 - `t`: the talkgroups heard on this NAC, or the whole system's (imported ones never heard included).
 - `r`: name the talkgroup (an alias, typed on the status line; empty removes it).
@@ -433,9 +437,9 @@ control channel. `c` then centers the capture on the site's channels heard, at t
 least 50 kHz from every one of them where it can; when that rate can't hold them all, it keeps the control channel
 inside and says that channels at the site's edge stay outside (`p25 fit` also raises the rate).
 
-In the console: `p25 follow <TG>... on|off`, `p25 follow all|none`, `p25 new on|off`, `p25 rescan <TG>... [--forget]`,
-`p25 alias <TG> <name>` (or `--clear`), `p25 delete <TG>...`, `p25 talkgroups`, `p25 db`, and `p25 fit`, which sets the
-capture's center and rate to hold the site's channels heard.
+In the console: `p25 follow <TG>... on|off`, `p25 follow all|none`, `p25 new on|off`, `p25 priority <TG>|none`,
+`p25 rescan <TG>... [--forget]`, `p25 alias <TG> <name>` (or `--clear`), `p25 delete <TG>...`, `p25 talkgroups`, `p25 db`,
+and `p25 fit`, which sets the capture's center and rate to hold the site's channels heard.
 
 **Names from RadioReference:** `p25 import <file>` reads a talkgroup export of a trunked system (its Download menu: the
 columns Decimal, Hex, Alpha Tag, Mode, Description, Tag, Category; CSV or TSV) into the system heard, or the one named

@@ -108,6 +108,7 @@ class Action(StrEnum):
     P25_FOLLOW_NONE = "p25.follow-none"
     P25_FOLLOW_NEW = "p25.follow-new"
     P25_RESCAN = "p25.rescan"
+    P25_PRIORITY = "p25.priority"
     P25_SORT = "p25.sort"
     P25_SCOPE = "p25.scope"
     P25_ALIAS = "p25.alias"
@@ -353,6 +354,11 @@ BINDINGS: tuple[Binding, ...] = (
             Action.P25_RESCAN,
             ("e",),
             "Look again at the talkgroup's next encrypted call (its keys kept)",
+        ),
+        (
+            Action.P25_PRIORITY,
+            ("p",),
+            "The priority talkgroup: its calls take the second channel at once (p again: none)",
         ),
         (Action.P25_SORT, ("s",), "Sort the talkgroups by number or by last heard"),
         (Action.P25_SCOPE, ("t",), "Talkgroups: this NAC's, or the whole system's"),

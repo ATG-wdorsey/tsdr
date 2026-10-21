@@ -226,6 +226,11 @@ class P25Widget(SectionPanel):
             if known is not None and state.system is None:
                 # no broadcasts here: the rows are the system its NAC names (3.1b), said so
                 extra.append(state.system_label(known))
+        priority = state.priority()
+        if priority is not None:
+            extra.append(
+                f"priority TG {priority}"
+            )  # last: the crop cuts it before the NAC and the system (R75-3)
         hint = "" if self.panel_focused else "  [dim]Tab: keys[/dim]"
         if wide:
             tabs = " ".join(

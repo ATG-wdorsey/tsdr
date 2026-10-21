@@ -987,29 +987,32 @@ class P25Decoder(Demodulator):
         if f.call is not None:
             self._feed(iq, now, state)
         if state is not None:  # no system named yet: nothing taken (nor in M4a)
-            for _ in range(_TAKES_PER_CHUNK):
-                best = f.choose(
+
+            def choose() -> CallRecord | None:
+                return f.choose(
                     now,
                     self._tracker.active(now),
                     lambda c: self._verdict(c, state),
                     self._tracker.moved,
+                    lambda c: c.group == state.priority,
+                    lambda c: not self._mute_flag(c, state),  # playable: section 8
                 )
+
+            for _ in range(_TAKES_PER_CHUNK):
+                best = choose()
                 if best is None:
                     break
                 if f.call is not None:
-                    self._stop("yielded")  # in its hang time
+                    # the priority talkgroup's call pauses it (Table B row 2); another call wanting the channel takes it
+                    # in its hang time (row 1)
+                    self._stop("preempted" if f.preempts(best) else "yielded")
                 self._take(best, now, state)
                 self._feed(iq, now, state)
                 if f.call is not None:
                     break
             if f.call is not None:
                 # The calls that wanted the channel and didn't get it: busy, as the next chunk would find them
-                f.choose(
-                    now,
-                    self._tracker.active(now),
-                    lambda c: self._verdict(c, state),
-                    self._tracker.moved,
-                )
+                choose()
         for call in self._tracker.close_inactive(now, f.call):
             self._log_call(call)
 

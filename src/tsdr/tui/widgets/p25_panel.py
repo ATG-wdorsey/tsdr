@@ -280,6 +280,16 @@ class P25PanelState:
         state = systems.get(*system) if system is not None else None
         return None if state is None else state.follow_new
 
+    def priority(self) -> int | None:
+        """The shown system's priority talkgroup, which the header names (section 8); None when it has none."""
+        system = self.shown_system()
+        state = systems.get(*system) if system is not None else None
+        return None if state is None else state.priority
+
+    def _is_priority(self, system: tuple[int, int] | None, group: int) -> bool:
+        state = self._state(system)
+        return state is not None and state.priority == group
+
     def nac_system(self) -> tuple[tuple[int, int] | None, str | None]:
         """The system the talkgroups view shows (3.1b): the current one, else the one known system whose control
         channels used the channel's NAC; else None and why."""
@@ -402,6 +412,9 @@ class P25PanelState:
         freq = f"{call.frequency_hz / 1e6:.4f}" if call.frequency_hz is not None else "unknown"
         cells = [
             Cell("▶" if c.followed else " ", 9),
+            Cell(
+                "P" if self._is_priority(self.system, call.group) else " ", 9
+            ),  # the priority talkgroup (8)
             Cell(freq, 8, width=8),
             Cell(f"TG {call.group}" if wide else str(call.group), 9, width=8 if wide else 5),
             Cell(name[0], 2, width=name[1], cut=4),
@@ -475,6 +488,7 @@ class P25PanelState:
         wide = width >= 60
         heard = ago(max(0.0, snap.time - r.last_heard)) if r.calls else "-"
         cells = [
+            Cell("P" if state.priority == r.group else " ", 9),  # the priority talkgroup (8)
             Cell(f"TG {r.group}" if wide else str(r.group), 9, width=8 if wide else 5),
             Cell(r.shown_name or "", 2, width=name_w, cut=4),
             Cell(tg_encryption(r, state.pending(r.group), wide), 8, width=13 if wide else 8),
@@ -494,6 +508,8 @@ class P25PanelState:
         if r.description:
             parts.append(escape(r.description))
         parts.append("followed" if state.follows(r.group) else "not followed")
+        if state.priority == r.group:
+            parts.append("the priority talkgroup")
         keys = [
             f"{alg_name(a)} key {k:04X}" + f" {ago(max(0.0, snap.time - t))} ago"
             for a, k, t in r.key_list()
@@ -548,6 +564,9 @@ class P25PanelState:
         other = e.system is not None and e.system != current
         cells = [
             Cell(time.strftime("%H:%M:%S", time.localtime(e.start)), 9, width=8),
+            Cell(
+                "P" if self._is_priority(e.system, e.group) else " ", 9
+            ),  # the priority talkgroup (8)
             Cell(f"TG {e.group}" if wide else str(e.group), 9, width=8 if wide else 5),
             Cell(name[0], 2, width=name[1], cut=4),
             Cell(OUTCOME_TAGS.get(e.outcome, e.outcome), 8, width=5),
@@ -685,6 +704,8 @@ class P25PanelState:
                 return self._toggle()
             case "e":
                 return self._rescan()
+            case "p":
+                return self._priority()
             case "a" | "n":
                 system = self.shown_system()
                 if system is None:
@@ -781,6 +802,21 @@ class P25PanelState:
             lambda st: st.set_follow(target.group, on),
             f"P25: TG {target.group}{self._where(target)} {'followed' if on else 'not followed'}",
         )
+
+    def _priority(self) -> str:
+        """`p`: the row's talkgroup becomes its system's priority talkgroup, or stops being it (section 8)."""
+        target, why = self._target()
+        if target is None:
+            return why or "P25: no talkgroup here"
+        assert target.system is not None
+        group = None if self._is_priority(target.system, target.group) else target.group
+        where = self._where(target)
+        done = (
+            f"P25: TG {target.group}{where} is the priority talkgroup (followed)"
+            if group is not None
+            else f"P25: TG {target.group}{where} is no longer the priority talkgroup"
+        )
+        return self._apply(target.system, lambda st: st.set_priority(group), done)
 
     def _rescan(self) -> str:
         target, why = self._target()

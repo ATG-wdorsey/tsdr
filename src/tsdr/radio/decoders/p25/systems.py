@@ -15,6 +15,8 @@ and its rows are immutable.
 - **The NACs** each talkgroup was heard on are kept, so the panel can show the current NAC's talkgroups; an index from
   NAC to talkgroups is kept beside them.
 - **Names:** the user's alias, and RadioReference's alpha tag, description, mode, tag and category from an import.
+- **The priority talkgroup** (DESIGN-M4b section 8): one per system; setting it turns its follow on; turning it off,
+  `none` and Del clear it (Table C rows 3, 4, 8-10).
 - **Saved** (DESIGN-M4b 6.3): every change the user makes is queued for the store with the row's value, under the lock,
   as it is made (an op); what the decoder hears and learns marks its row dirty, and a flush takes the dirty rows' values
   under the lock. Both go to the store's ordered queue, so the file follows memory, op by op.
@@ -154,6 +156,7 @@ class SystemRow(NamedTuple):
     first_heard: float
     last_heard: float
     nacs: str  # the NACs its control channels used: "nac,ms;..."
+    priority: int | None = None  # the priority talkgroup (section 8)
 
 
 def _nac_text(nacs: dict[int, float]) -> str:
@@ -167,6 +170,7 @@ class SystemState:
         self._rows: dict[int, Talkgroup] = {}
         self.follow_default = True
         self.follow_new = True
+        self.priority: int | None = None
         self.first_heard = 0.0
         self.last_heard = 0.0
         # rescans waiting for a look: group -> the rescan's serial (a call taken under it clears that one only)
@@ -252,6 +256,7 @@ class SystemState:
             self.first_heard,
             self.last_heard,
             _nac_text(self.nacs),
+            self.priority,
         )
 
     # --- the decoder's (pipeline thread) ---
@@ -404,6 +409,10 @@ class SystemState:
 
     def set_follow(self, group: int, on: bool) -> None:
         with self._lock:
+            if not on and self.priority == group:
+                # off on the priority talkgroup clears it (Table C row 3), queued first: the file never holds an unfollowed
+                # priority (a kill between the two writes)
+                self._set_priority(None)
             row = self._rows.get(group) or Talkgroup(group)
             self._put_rows([row._replace(follow=on)])
 
@@ -413,6 +422,10 @@ class SystemState:
         new = tuple.__new__
         with self._lock:
             self.follow_default = self.follow_new = on
+            if not on:
+                self.priority = (
+                    None  # `none` clears the priority (Table C row 4); the write below carries it
+                )
             rows = self._rows
             for g, r in rows.items():
                 if r[1] is not None:  # `follow`
@@ -425,6 +438,28 @@ class SystemState:
             self.follow_new = on
             self._dirty_system = False
             self._op(Write("system", self.key, (self.system_row(),), True))
+
+    def set_priority(self, group: int | None) -> None:
+        """The system's priority talkgroup, or none (Table C rows 8-9): the previous one is cleared; the new one's follow is
+        turned on, its row made if it has none."""
+        with self._lock:
+            if group is not None:
+                # always a row of its own, followed, and in the file ahead of the priority: written now even when memory
+                # has it (one only heard isn't in the file until a flush), so `follow_new` never decides it (Table C row
+                # 5), not even after a kill between the two writes
+                row = self._rows.get(group) or Talkgroup(
+                    group, None if self.follow_default else True
+                )
+                if not self.follows(group):
+                    row = row._replace(follow=True)
+                self._put_rows([row])
+            self._set_priority(group)
+
+    def _set_priority(self, group: int | None) -> None:
+        """Under the lock: the priority set and the system's row queued with it."""
+        self.priority = group
+        self._dirty_system = False
+        self._op(Write("system", self.key, (self.system_row(),), True))
 
     def rescan(self, group: int, forget: bool = False) -> None:
         """Look again at the talkgroup's next flagged call; `forget` instead resets what was learned (its keys and
@@ -451,7 +486,12 @@ class SystemState:
     def delete(self, groups: Iterable[int]) -> list[int]:
         """Del (Table C row 10): the rows removed, their keys and NACs with them; a later hearing makes a new row with the
         defaults. A pending look stays (it isn't in the row: R46-13). The talkgroups that had a row."""
+        groups = list(groups)
         with self._lock:
+            if self.priority in groups:
+                self._set_priority(
+                    None
+                )  # Table C row 10, queued before the delete (as in `set_follow`)
             gone = []
             self._names += 1
             for g in groups:
