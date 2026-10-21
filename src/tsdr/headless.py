@@ -5,11 +5,7 @@ import threading
 from argparse import Namespace
 
 import tsdr.tui.commands  # noqa: F401  # trigger command self-registration
-from tsdr.core.band_stack import init_band_stack
-from tsdr.core.bandplans import init_bandplan_store
 from tsdr.core.clock_sync import get_clock_sync_monitor, init_clock_sync_monitor
-from tsdr.core.devices import init_device_store
-from tsdr.core.directory.favorites import init_favorites_store
 from tsdr.core.events.events import (
     DecoderOutputEvent,
     DeviceCapabilitiesChangedEvent,
@@ -20,15 +16,15 @@ from tsdr.core.events.events import (
     PipelineErrorEvent,
     RecordingFinishedEvent,
 )
-from tsdr.core.memories import init_memory_store
+from tsdr.core.preferences import load_preferences
 from tsdr.core.sdr.engine import SDREngine
-from tsdr.core.tuning_state import init_tuning_state
 from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.tui.commands.base import Command
 from tsdr.tui.commands.registry import COMMANDS, execute
 from tsdr.tui.events.prefs_sync import PREFS_FIELDS, flush_prefs
 from tsdr.tui.model import UIModel
 from tsdr.tui.model.store import init_ui_store
+from tsdr.tui.saved_state import restore_saved_state
 
 logger = logging.getLogger(__name__)
 
@@ -140,17 +136,14 @@ def _persist_prefs_on_change(old: UIModel, new: UIModel) -> None:
 
 
 def run_headless(startup_commands: list[str]) -> int:
+    init_clock_sync_monitor()
     engine = SDREngine()
-    init_memory_store()
-    init_band_stack()
-    init_bandplan_store()
-    init_device_store()
-    init_favorites_store()
-    init_tuning_state()
+    # as the app starts: what headless saves comes from what was saved (Q173: from the defaults, its saves wrote them
+    # over the user's [ui] and [tuning])
+    model, _ = restore_saved_state(load_preferences())
     # PrefsSync (in TSDRApp) uses a Textual timer for debouncing; headless
     # has no message loop, so subscribe a synchronous persister instead.
-    init_ui_store().subscribe(_persist_prefs_on_change)
-    init_clock_sync_monitor()
+    init_ui_store(model).subscribe(_persist_prefs_on_change)
 
     COMMANDS["exit"] = _HeadlessExitCommand()
     COMMANDS["quit"] = _HeadlessExitCommand()

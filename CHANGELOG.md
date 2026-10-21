@@ -40,8 +40,11 @@ Work on the trunk since 0.5.0, for the next release.
   over. One with entries or values it can't use (a hand edit) loads the rest, and a copy as it was is kept: such a file
   no longer stops tsdr from starting. A setting another tsdr version saved that this one doesn't know (a decoder, a
   mode, a sample format), or a timezone this machine lacks, is left out or left unused the same way. A device of a type
-  this version doesn't have stays in the file. Each of these is shown when tsdr starts, and printed when it exits if it happened
-  then.
+  this version doesn't have stays in the file. Each of these is shown when tsdr starts, and printed when it exits if
+  it happened then.
+- A headless run (`tsdr --headless`) starts from the saved settings, as the app does. Before, a `time` command or a
+  memory recall there wrote the defaults over the saved display and tuning settings (the dB window, the clock, the
+  layout, the tuning steps).
 
 ## [0.5.0] - 2026-10-23
 

@@ -10,25 +10,15 @@ import tsdr.tui.commands  # noqa: F401  # trigger command self-registration
 import tsdr.tui.strip_cycles  # noqa: F401  # stop Textual strips caching themselves
 import tsdr.tui.tty  # noqa: F401  # install APC-aware XTermParser
 from tsdr.core import storage
-from tsdr.core.band_stack import init_band_stack
-from tsdr.core.bandplans import get_bandplan_store, init_bandplan_store
+from tsdr.core.bandplans import get_bandplan_store
 from tsdr.core.clock_sync import get_clock_sync_monitor, init_clock_sync_monitor
-from tsdr.core.devices import init_device_store
-from tsdr.core.directory.favorites import init_favorites_store
 from tsdr.core.events.events import BandplanChangedEvent, MemoriesChangedEvent
-from tsdr.core.memories import get_memory_store, init_memory_store
-from tsdr.core.preferences import (
-    load_preferences,
-    restore_bandplan,
-    restore_devices,
-    restore_engine_config,
-    restore_tuning_state,
-)
+from tsdr.core.memories import get_memory_store
+from tsdr.core.preferences import load_preferences, restore_devices
 from tsdr.core.sdr.engine import SDREngine, get_engine
 from tsdr.core.search_control import SearchStepFollower
 from tsdr.core.tracing import log_stats, span
 from tsdr.core.tuning import flush_band_stack_writeback, subscribe_band_stack_writeback
-from tsdr.core.tuning_state import init_tuning_state
 from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.tui.commands._format import safe
 from tsdr.tui.console import CommandInputMixin
@@ -38,8 +28,8 @@ from tsdr.tui.events.prefs_sync import PrefsSync
 from tsdr.tui.events.router import EventRouter
 from tsdr.tui.keyboard import KeyboardMixin
 from tsdr.tui.messages import StorageNotice
-from tsdr.tui.model import UIModel
 from tsdr.tui.model.store import UIStore, init_ui_store
+from tsdr.tui.saved_state import restore_saved_state
 from tsdr.tui.textual_adapter import TextualEventAdapter
 from tsdr.tui.tuning_mixin import TuningMixin
 from tsdr.tui.view.factory import FACTORY
@@ -81,23 +71,9 @@ class TSDRApp(
             # the P25 database's changes not saved at exit (printed after the TUI closes)
             self.p25_unsaved = 0
 
-            self._saved_prefs = load_preferences()
-
-            clock_sync = init_clock_sync_monitor()
-            initial_model = UIModel.initial(self._saved_prefs)
-            if initial_model.ntp_server:
-                clock_sync.set_server(initial_model.ntp_server)
-
+            init_clock_sync_monitor()
             sdr_engine = SDREngine()
-            restore_engine_config(self._saved_prefs)
-            init_memory_store()
-            init_band_stack()
-            init_bandplan_store()
-            init_device_store()
-            init_favorites_store()
-            restore_bandplan(self._saved_prefs)
-            tuning_state = init_tuning_state()
-            restore_tuning_state(tuning_state, self._saved_prefs)
+            initial_model, _ = restore_saved_state(load_preferences())
             subscribe_band_stack_writeback(sdr_engine)
 
             self._store: UIStore = init_ui_store(initial_model)
