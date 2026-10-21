@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from tsdr.radio.decoders.p25 import tsbk, voice
+from tsdr.radio.decoders.p25.systems import is_unit
 
 # A call is active while its grants or updates keep coming: sites repeat them for every call up (the reference capture:
 # every 0.4 s, 99 % within 1.1 s, at most 2.3 s with 14 % of blocks lost). Its grants after a longer silence start a
@@ -76,7 +77,10 @@ class CallRecord:
     svcopts: int | None = None
     source: int | None = None
     granted: float | None = None
+    # the units heard talking in it (9.4's activity log); those whose transmission a table counted (3.4)
     talkers: set[int] = field(default_factory=set)
+    counted: set[int] = field(default_factory=set)
+    nac: int | None = None  # the control channel's NAC when it was first heard (9.4)
     state: str = NEVER
     reason: str | None = None  # PAUSED, DONE: why
     verdict: str | None = (
@@ -184,7 +188,8 @@ class CallTracker:
             call.svcopts, call.granted = svcopts, now
             if source is not None:
                 call.source = source
-                call.talkers.add(source)
+                if is_unit(source):
+                    call.talkers.add(source)
         call.frequency_hz, call.slot = resolved if resolved is not None else (None, None)
         self.recent[group] = call
         if len(self.recent) > RECENT_GROUPS:

@@ -344,9 +344,17 @@ BINDINGS: tuple[Binding, ...] = (
         (Action.P25_PAGE_DOWN, ("pagedown",), "Cursor down a page"),
         (Action.P25_HOME, ("home",), "Cursor to the first row"),
         (Action.P25_END, ("end",), "Cursor to the last row"),
-        (Action.P25_VIEW_PREV, ("left",), "Previous view: active channels, talkgroups, call log"),
+        (
+            Action.P25_VIEW_PREV,
+            ("left",),
+            "Previous view: active channels, talkgroups, call log, units",
+        ),
         (Action.P25_VIEW_NEXT, ("right",), "Next view"),
-        (Action.P25_FOLLOW, ("space", "enter"), "Follow the cursor row's talkgroup, or stop"),
+        (
+            Action.P25_FOLLOW,
+            ("space", "enter"),
+            "Follow the cursor row's talkgroup, or stop; the units view: watch the unit",
+        ),
         (Action.P25_FOLLOW_ALL, ("a",), "Follow every talkgroup heard (y to confirm)"),
         (Action.P25_FOLLOW_NONE, ("n",), "Follow none (y to confirm)"),
         (Action.P25_FOLLOW_NEW, ("N",), "Whether newly heard talkgroups are followed"),
@@ -362,8 +370,8 @@ BINDINGS: tuple[Binding, ...] = (
         ),
         (Action.P25_SORT, ("s",), "Sort the talkgroups by number or by last heard"),
         (Action.P25_SCOPE, ("t",), "Talkgroups: this NAC's, or the whole system's"),
-        (Action.P25_ALIAS, ("r",), "Name the talkgroup: an alias (empty: none)"),
-        (Action.P25_DELETE, ("delete",), "Delete the talkgroup: forget it (y to confirm)"),
+        (Action.P25_ALIAS, ("r",), "Name the talkgroup or unit: an alias (empty: none)"),
+        (Action.P25_DELETE, ("delete",), "Delete the talkgroup or unit: forget it (y to confirm)"),
     ),
 )
 

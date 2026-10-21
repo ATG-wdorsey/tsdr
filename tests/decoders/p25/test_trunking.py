@@ -217,3 +217,37 @@ def test_the_priority_talkgroup_takes_the_channel_and_gives_it_back(speech) -> N
     assert log[2002].outcome == "played" and log[2002].ldus >= 5
     # 1001: about 8 LDUs before 2002's call, more after it gave the channel back (30 sent)
     assert log[1001].outcome == "played" and 14 <= log[1001].ldus < 30
+
+
+def test_a_watched_units_calls_are_followed_with_every_talkgroup_off(speech) -> None:
+    # M4b3 (DESIGN-M4b 9.2, 4.3's `chosen`): with no talkgroup followed, the watched unit's call is followed as if its
+    # talkgroup were, another unit's isn't; its talker heard is recorded once per call (9.1, 3.4), never its site.
+    systems.clear()
+    state = systems.system_for(site.WACN, site.SYSID)
+    state.set_all(False)
+    state.set_watch(0x00BEEF, True)
+    calls = [
+        site.Call(1001, 190, 1.0, ldus=10, source=0x00BEEF),
+        site.Call(2002, 210, 1.3, ldus=10, source=0x00CAFE),
+    ]
+    s = site.Site(calls, duration=7.0, error_hz=500.0, seed=8)
+    iq = s.capture(speech)
+    decoder = P25Decoder(s.rate)
+    decoder.set_tuned_frequency(site.CC_HZ)
+    decoder.set_capture_center(site.CC_HZ)
+    snapshots: list[P25Snapshot] = []
+    for start in range(0, len(iq), 24_000):
+        decoder.demodulate(iq[start : start + 24_000], start / s.rate)
+        snapshots += [m.data for m in decoder.get_messages() if isinstance(m.data, P25Snapshot)]
+    log = {e.group: e for e in snapshots[-1].log}
+    assert log[1001].outcome == "played" and log[1001].ldus >= 8
+    assert log[2002].outcome == "not_followed"
+    watched, other = state.unit(0x00BEEF), state.unit(0x00CAFE)
+    assert (
+        watched is not None
+        and watched.watch
+        and watched.transmissions == 1
+        and watched.last_group == 1001
+    )
+    assert other is not None and not other.watch and other.last_group == 2002
+    assert (watched.last_rfss, watched.last_site, other.last_site) == (None, None, None)

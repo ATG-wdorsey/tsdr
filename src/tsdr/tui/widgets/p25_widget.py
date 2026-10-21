@@ -20,6 +20,7 @@ from textual.scrollbar import ScrollDown, ScrollTo, ScrollUp
 
 from tsdr.core.events.events import DecoderOutputEvent, StatsUpdateEvent
 from tsdr.radio.decoders.p25.decoder import P25Snapshot, P25Voice, rate_text
+from tsdr.radio.decoders.p25.units import format_unit
 from tsdr.tui.markup import escape, to_text
 from tsdr.tui.widgets.p25_panel import FOLLOWED, MIN_ROWS, TITLES, VIEWS, P25PanelState, cut
 from tsdr.tui.widgets.section_panel import Section, SectionPanel, _SectionSurface
@@ -226,6 +227,9 @@ class P25Widget(SectionPanel):
             if known is not None and state.system is None:
                 # no broadcasts here: the rows are the system its NAC names (3.1b), said so
                 extra.append(state.system_label(known))
+        watched = state.watched()
+        if watched:
+            extra.append(f"{watched} watched")  # 9.2
         priority = state.priority()
         if priority is not None:
             extra.append(
@@ -253,7 +257,7 @@ class P25Widget(SectionPanel):
             if alert[1]:
                 lines.append(f"[yellow]{escape(alert[1])}[/yellow]")
         if snap.voice is not None:
-            lines.append(_voice_line(snap.voice, snap.nac))
+            lines.append(_voice_line(snap.voice, snap.nac, state.system))
         if state.pending is not None:
             lines.append("[reverse] y to confirm [/reverse]")
         if snap.channel_kind in ("voice", "data"):
@@ -261,7 +265,7 @@ class P25Widget(SectionPanel):
         rows = state.rows()
         tail: list[str] = []
         if not rows:
-            _, why = state.nac_system() if view == "talkgroups" else (None, None)
+            _, why = state.nac_system() if view in ("talkgroups", "units") else (None, None)
             self._view_rows = (len(lines), ())
             # the view's last line: it may wrap (R53-6)
             return _lines(lines, [f"[dim]{escape(why) if why else 'none yet'}[/dim]"])
@@ -323,11 +327,11 @@ def _lines(lines: list[str], wrapping: list[str] = ()) -> Group:  # type: ignore
     return Group(*texts, *(to_text(line, "p25") for line in wrapping))
 
 
-def _voice_line(call: P25Voice, channel_nac: int | None) -> str:
+def _voice_line(call: P25Voice, channel_nac: int | None, system: tuple[int, int] | None) -> str:
     """The call heard (at the dial, or followed): muted if encrypted; its NAC when not the channel's."""
     who = f"TG {call.group}" if call.group is not None else "voice"
     if call.target is not None:
-        who = f"unit {call.target}"
+        who = f"unit {escape(format_unit(system, call.target, named=True))}"
     if channel_nac is not None and call.nac != channel_nac:
         who += f" NAC {call.nac:03X}"
     flags = (" [red]ENC muted[/red]" if call.encrypted else "") + (

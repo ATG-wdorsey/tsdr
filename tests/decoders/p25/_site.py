@@ -62,6 +62,7 @@ class Call:
         True  # False: granted, but nothing on the voice channel (e.g. outside the capture)
     )
     cn_db: float | None = None  # its channel's C/N; None: the site's
+    source: int = SOURCE  # its talker: its grant's and its voice's
 
     @property
     def encrypted(self) -> bool:
@@ -200,7 +201,12 @@ class Site:
                     blocks.append(
                         t(
                             tsbk.GRP_V_CH_GRANT,
-                            p((c.svcopts, 8), (channel(c.number), 16), (c.group, 16), (SOURCE, 24)),
+                            p(
+                                (c.svcopts, 8),
+                                (channel(c.number), 16),
+                                (c.group, 16),
+                                (c.source, 24),
+                            ),
                             last=False,
                         )
                     )
@@ -239,7 +245,7 @@ def _mbt_grant(c: Call) -> list[bytes]:
     p = synth.pack
     return synth.mbt(
         tsbk.GRP_V_CH_GRANT,
-        p((SOURCE, 24)),
+        p((c.source, 24)),
         bytes([c.svcopts, 0]),
         p((0, 16), (channel(c.number), 16), (channel(c.number), 16), (c.group, 16)),
     )
@@ -250,7 +256,7 @@ def _lc(c: Call) -> bytes:
     return (
         bytes([voice.LCO_GROUP_VOICE, 0, flags, 0])
         + c.group.to_bytes(2, "big")
-        + SOURCE.to_bytes(3, "big")
+        + c.source.to_bytes(3, "big")
     )
 
 
@@ -273,7 +279,7 @@ def _voice_dibits(c: Call, speech: list[np.ndarray]) -> list[int]:
     lc = (
         bytes([voice.LCO_GROUP_VOICE, 0, 0, 0])
         + c.group.to_bytes(2, "big")
-        + SOURCE.to_bytes(3, "big")
+        + c.source.to_bytes(3, "big")
     )
     for _ in range(HANGTIME_TDULCS):
         out += synth.raw_frame(NAC, fec.DUID_TDULC, synth.tdulc(lc))

@@ -55,9 +55,19 @@ def test_every_column_comes_back(tmp_path):
         b"Decimal,Hex,Alpha Tag,Mode,Description,Tag,Category\n1002,3ea,EMS,De,EMS Disp,EMS,County\n"
     )
     systems.user(A, lambda s: s.import_rows(parsed.rows, parsed.fields, None))
+    # units (9.1): made-up IDs; 0 and the infrastructure's addresses aren't units
+    st.unit_heard(1000001, 1_760_000_006.5, group=1001, transmission=True)
+    st.unit_heard(1000001, 1_760_000_007.25, aff_group=1002, site=(1, 4))
+    st.unit_heard(1000003, 1_760_000_007.5)
+    st.unit_heard(0, 1_760_000_007.5)
+    st.unit_heard(0xFFFFFC, 1_760_000_007.5)
+    systems.user(A, lambda s: s.set_watch(1000002, True))  # never heard: a row, never seen
+    systems.user(A, lambda s: s.set_unit_alias(1000001, "Engine 5"))
     store.flush()
     store.run_pending()
     before = {r.group: r for r in st.rows()}
+    units = st.units()
+    assert [u.unit for u in units] == [1000001, 1000002, 1000003]
     sites = dict(st.sites)
     nacs = dict(st.nacs)
     assert store.shutdown() == 0
@@ -74,6 +84,17 @@ def test_every_column_comes_back(tmp_path):
     assert row.key_list()[0][2] == 1_760_000_003.75
     assert again.get(1002).mode == "De" and again.get(1002).name == "EMS"
     assert again.groups_on(0x293) == [1001]
+    assert again.units() == units and again.watched() == {1000002}
+    u = again.unit(1000001)
+    assert (u.first_seen, u.last_seen, u.transmissions) == (1_760_000_006.5, 1_760_000_007.25, 1)
+    assert (u.last_group, u.last_aff_group, u.last_rfss, u.last_site, u.alias) == (
+        1001,
+        1002,
+        1,
+        4,
+        "Engine 5",
+    )
+    assert again.unit(1000002).last_seen is None and again.chosen(1003, 1000002)
 
 
 def test_delete_stays_deleted_and_heard_again_starts_afresh(tmp_path):
@@ -84,14 +105,22 @@ def test_delete_stays_deleted_and_heard_again_starts_afresh(tmp_path):
     systems.user(A, lambda s: s.set_alias(1001, "x"))
     store.flush()
     store.run_pending()
+    st.unit_heard(1000001, 2.0, group=1001, transmission=True)
+    systems.user(A, lambda s: s.set_watch(1000001, True))
     systems.user(A, lambda s: s.delete([1001]))
     st.heard(1001, 4.0, True, None, None)  # heard again after the delete: a new row
+    systems.user(A, lambda s: s.delete_units([1000001]))
+    st.unit_heard(1000001, 5.0)  # likewise a unit (Table G row 5)
     store.flush()
     store.run_pending()
     store.shutdown()
     _open(tmp_path)
     row = systems.get(*A).get(1001)
     assert row is not None and row.alias is None and row.keys == "" and row.first_heard == 4.0
+    unit = systems.get(*A).unit(1000001)
+    assert (
+        unit is not None and not unit.watch and unit.transmissions == 0 and unit.first_seen == 5.0
+    )
 
 
 def test_a_file_it_cant_read_is_left_as_it_is(tmp_path):
@@ -161,23 +190,38 @@ def test_changes_made_while_it_loads_are_applied_in_order(tmp_path):
 
 
 def test_the_load_reads_every_row_across_pages(tmp_path, monkeypatch):
-    """Keyset pages (R49-1) of 3 rows: every talkgroup and site of two systems comes back, none twice."""
+    """Keyset pages (R49-1) of 3 rows: every talkgroup, site and unit of two systems comes back, none twice; the units'
+    pages span both systems, and units whose system has no row (before and after them) are skipped."""
     store = _open(tmp_path)
     b = (0xBEE00, 0x2A2)
     for key in (A, b):
         st = systems.confirm(key, 1.0)
         for g in range(1, 11):
             st.heard(g, 2.0, True, False, 0x1A5)
+            st.unit_heard(100 + g, 2.0, group=g, transmission=True)
         for site in range(1, 5):
             st.heard_site(key[1], 1, site, None, False, 2.0)
+        for u in (103, 109):
+            systems.user(key, lambda s, u=u: s.set_watch(u, True))
     store.flush()
     store.run_pending()
     store.shutdown()
+    db = sqlite3.connect(tmp_path / p25store.FILE)
+    for wacn, sysid, unit in ((0xBEE00, 0x2A0, 5), (0xBEE00, 0x2A0, 6), (0xBEE00, 0x2A3, 7)):
+        db.execute(
+            "INSERT INTO units (wacn, sysid, unit, transmissions, watch) VALUES (?, ?, ?, 0, 0)",
+            (wacn, sysid, unit),
+        )
+    db.commit()
+    db.close()
     monkeypatch.setattr(p25store, "PAGE_ROWS", 3)
+    monkeypatch.setattr(p25store, "UNIT_PAGE_ROWS", 3)
     _open(tmp_path)
     for key in (A, b):
         st = systems.get(*key)
         assert st.groups() == list(range(1, 11)) and len(st.sites) == 4
+        assert [u.unit for u in st.units()] == list(range(101, 111)) and st.watched() == {103, 109}
+        assert all(u.last_group == u.unit - 100 and u.transmissions == 1 for u in st.units())
 
 
 @pytest.mark.parametrize("name", ["cfg%2Dname", "cfg#tag", "cfg?x=1"])
@@ -275,6 +319,7 @@ def test_a_change_committed_before_a_new_systems_first_flush_survives_a_kill(tmp
         "UPDATE talkgroups SET nacs = '1a5,1000'",
         "UPDATE talkgroups SET calls = 'many'",
         "UPDATE sites SET cc_hz = 'x'",
+        "UPDATE units SET transmissions = 'many'",
         # numbers too long to use (R62-1: a time of 312+ digits overflows the float)
         "UPDATE talkgroups SET keys = '132,7,' || printf('%.400c', '9')",
         "UPDATE talkgroups SET nacs = '340,' || printf('%.400c', '9')",
@@ -289,6 +334,7 @@ def test_a_malformed_value_fails_the_load_and_leaves_the_file(tmp_path, damage):
     st.heard(1001, 2.0, True, True, 0x1A5)
     st.learn(1001, 0x84, 7, 3.0, True, None)
     st.heard_site(0x2A1, 1, 4, 858_487_500, False, 3.0)
+    st.unit_heard(1000001, 2.0, group=1001, transmission=True)
     store.flush()
     store.run_pending()
     store.shutdown()

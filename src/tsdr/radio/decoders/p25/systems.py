@@ -32,7 +32,9 @@ from __future__ import annotations
 
 import re
 import threading
+from bisect import bisect_left, insort
 from collections.abc import Callable, Iterable
+from itertools import compress, repeat
 from typing import Any, NamedTuple
 
 from tsdr.radio.decoders.p25 import voice
@@ -136,13 +138,50 @@ class Site(NamedTuple):
     last_heard: float
 
 
+# Unit IDs that aren't units (DESIGN-M4b 3.4): none (0), and the top of the 24-bit range, kept for the infrastructure's own
+# addresses. The set is TIA-102.AABC's as recalled (the document wasn't at hand: M4b3-NOTES.md); OP25 rejects 0 and
+# 0xFFFFFF. Recording none of them is the safe side: a real unit there would only go unrecorded.
+NOT_UNITS_FROM = 0xFFFFFC
+
+
+def _remove(ids: list[int], x: int) -> None:
+    """`x` out of the sorted list `ids`, if there."""
+    i = bisect_left(ids, x)
+    if i < len(ids) and ids[i] == x:
+        del ids[i]
+
+
+def is_unit(unit: int | None) -> bool:
+    return unit is not None and 0 < unit < NOT_UNITS_FROM
+
+
+class Unit(NamedTuple):
+    """A unit (a radio) of a system (3.4; the `units` table): what the control channel and the followed calls said of it,
+    and the user's alias and watch."""
+
+    unit: int
+    first_seen: float | None = None  # capture time; None: never heard (watched or named first)
+    last_seen: float | None = None
+    transmissions: int = 0  # times heard talking: once per (call, unit)
+    last_group: int | None = None  # the last talkgroup it talked on
+    last_aff_group: int | None = None  # the last talkgroup it affiliated to (accepted)
+    last_rfss: int | None = None  # its last site (an accepted affiliation or registration)
+    last_site: int | None = None
+    alias: str | None = None
+    watch: bool = False
+
+
+_WATCH = Unit._fields.index("watch")
+
+
 class Write(NamedTuple):
     """One write for the store's queue, its values taken under the system's lock (6.3):
     - "tg": whole-row upserts of `rows` (Talkgroups);
     - "tg_delete": the talkgroups `rows` (their numbers) deleted;
     - "system": the system's row (`rows`: one `SystemRow`);
     - "all": the system's row, and every talkgroup's override cleared (`all`/`none`: one UPDATE);
-    - "sites": upserts of `rows` (Sites)."""
+    - "sites": upserts of `rows` (Sites);
+    - "units": upserts of `rows` (Units); "unit_delete": the units `rows` (their IDs) deleted."""
 
     kind: str
     key: tuple[int, int]
@@ -182,6 +221,13 @@ class SystemState:
         # what the decoder changed since the last flush
         self._dirty: set[int] = set()
         self._dirty_sites: set[tuple[int, int, int]] = set()
+        self._units: dict[int, Unit] = {}
+        # the unit IDs in the units view's order (9.1): those heard this session, then the others; each by ID
+        self._session_units: list[int] = []
+        self._other_units: list[int] = []
+        self._heard_now: set[int] = set()
+        self._watched: set[int] = set()
+        self._dirty_units: set[int] = set()
         self._dirty_system = False
         # counts the changes that can change a name (the panel's name column is cached by it)
         self._names = 0
@@ -199,6 +245,11 @@ class SystemState:
         if row is None:
             return self.follow_new
         return self.follow_default if row.follow is None else row.follow
+
+    def chosen(self, group: int, talker: int | None) -> bool:
+        """A call is followed when its talkgroup is, or its talker (its own grants', its own voice's: C2) is a watched unit
+        (4.3: `chosen`)."""
+        return self.follows(group) or (talker is not None and talker in self._watched)
 
     def pending(self, group: int) -> bool:
         return group in self._pending
@@ -248,6 +299,30 @@ class SystemState:
 
     def __len__(self) -> int:
         return len(self._rows)
+
+    # --- units (3.4, 9.1; any thread: immutable rows) ---
+
+    def unit(self, unit: int) -> Unit | None:
+        return self._units.get(unit)
+
+    def units(self) -> list[Unit]:
+        """Every unit's row, by unit ID."""
+        with self._lock:
+            return [self._units[u] for u in sorted(self._units)]
+
+    def unit_count(self) -> int:
+        return len(self._units)
+
+    def unit_order(self) -> tuple[list[int], list[int]]:
+        """The units view's IDs: those heard this session, and the others (copies, each by ID)."""
+        with self._lock:
+            return self._session_units[:], self._other_units[:]
+
+    def watched(self) -> frozenset[int]:
+        return frozenset(self._watched)
+
+    def is_watched(self, unit: int | None) -> bool:
+        return unit is not None and unit in self._watched
 
     def system_row(self) -> SystemRow:
         return SystemRow(
@@ -327,6 +402,43 @@ class SystemState:
             self.last_heard = max(self.last_heard, now)
             self._dirty_system = True
 
+    def unit_heard(
+        self,
+        unit: int | None,
+        now: float,
+        *,
+        group: int | None = None,
+        transmission: bool = False,
+        aff_group: int | None = None,
+        site: tuple[int, int] | None = None,
+    ) -> None:
+        """A unit named by one of 9.1's messages (Table G row 1): heard now; `group` its talkgroup when it talks (a group
+        grant, its call's voice), `transmission` once per (call, unit), `aff_group` an accepted affiliation's talkgroup,
+        `site` (RFSS, site) an accepted affiliation's or registration's. Never 0 nor the infrastructure's addresses."""
+        if not is_unit(unit):
+            return
+        assert unit is not None
+        with self._lock:
+            row = self._units.get(unit)
+            if unit not in self._heard_now:
+                self._heard_now.add(unit)
+                insort(self._session_units, unit)
+                if row is not None:
+                    _remove(self._other_units, unit)
+            if row is None:
+                row = Unit(unit)
+            rfss, site_n = site if site is not None else (row.last_rfss, row.last_site)
+            self._units[unit] = row._replace(
+                first_seen=row.first_seen if row.first_seen is not None else now,
+                last_seen=now if row.last_seen is None else max(row.last_seen, now),
+                transmissions=row.transmissions + 1 if transmission else row.transmissions,
+                last_group=group if group is not None else row.last_group,
+                last_aff_group=aff_group if aff_group is not None else row.last_aff_group,
+                last_rfss=rfss,
+                last_site=site_n,
+            )
+            self._dirty_units.add(unit)
+
     def heard_site(
         self, sysid: int, rfss: int, site: int, cc_hz: int | None, adjacent: bool, now: float
     ) -> None:
@@ -370,6 +482,10 @@ class SystemState:
                 self._op(
                     Write("sites", self.key, tuple(self.sites[k] for k in self._dirty_sites), False)
                 )
+            units = tuple(self._units[u] for u in self._dirty_units if u in self._units)
+            if units:
+                self._op(Write("units", self.key, units, False))
+            self._dirty_units = set()
             rows = tuple(self._rows[g] for g in self._dirty if g in self._rows)
             if rows:
                 self._op(Write("tg", self.key, rows, False))
@@ -378,7 +494,7 @@ class SystemState:
             self._dirty = set()
 
     def dirty(self) -> bool:
-        return bool(self._dirty or self._dirty_sites or self._dirty_system)
+        return bool(self._dirty or self._dirty_sites or self._dirty_system or self._dirty_units)
 
     # --- the user's (main thread): each change made in memory and queued with the row's value (6.3) ---
 
@@ -390,7 +506,7 @@ class SystemState:
         sink = _sink
         if sink is None:
             return
-        if write.kind in ("tg", "sites") and not self.in_file:
+        if write.kind in ("tg", "sites", "units") and not self.in_file:
             self._dirty_system = False
             self.in_file = sink(Write("system", self.key, (self.system_row(),), False))
         queued = sink(write)
@@ -461,6 +577,57 @@ class SystemState:
         self._dirty_system = False
         self._op(Write("system", self.key, (self.system_row(),), True))
 
+    def _put_units(self, rows: Iterable[Unit]) -> None:
+        """Under the lock: the units' rows into memory, queued as one op."""
+        rows = tuple(rows)
+        for r in rows:
+            if r.unit not in self._units:
+                insort(self._other_units, r.unit)  # named before it was heard
+            self._units[r.unit] = r
+            if r.watch:
+                self._watched.add(r.unit)
+            else:
+                self._watched.discard(r.unit)
+            self._dirty_units.discard(r.unit)  # the op carries its value now
+        if rows:
+            self._op(Write("units", self.key, rows, True))
+
+    def set_watch(self, unit: int, on: bool) -> None:
+        """Watch a unit (9.2): its group calls are followed as if their talkgroup were (Table G rows 3-4; a unit never
+        heard gets a row)."""
+        if not is_unit(unit):
+            return
+        with self._lock:
+            row = self._units.get(unit) or Unit(unit)
+            self._put_units([row._replace(watch=on)])
+
+    def set_unit_alias(self, unit: int, alias: str | None) -> None:
+        if not is_unit(unit):
+            return
+        with self._lock:
+            row = self._units.get(unit) or Unit(unit)
+            self._put_units([row._replace(alias=alias or None)])
+
+    def delete_units(self, units: Iterable[int]) -> list[int]:
+        """Del (Table G row 5): the units' rows removed, a watched one's too; heard again, a new unit. Those that had a
+        row."""
+        with self._lock:
+            gone = []
+            for u in units:
+                if self._units.pop(u, None) is None:
+                    continue
+                gone.append(u)
+                if u in self._heard_now:
+                    self._heard_now.discard(u)
+                    _remove(self._session_units, u)
+                else:
+                    _remove(self._other_units, u)
+                self._watched.discard(u)
+                self._dirty_units.discard(u)
+            if gone:
+                self._op(Write("unit_delete", self.key, tuple(gone), True))
+            return gone
+
     def rescan(self, group: int, forget: bool = False) -> None:
         """Look again at the talkgroup's next flagged call; `forget` instead resets what was learned (its keys and
         `flag_wrong`). A rescan writes nothing; `forget` is an op (R46-13, R47-10)."""
@@ -529,6 +696,13 @@ class SystemState:
             return new, len(out) - new
 
     # --- the load (the store's thread, before the table is published) ---
+
+    def loaded_units(self, fields: list[list]) -> None:
+        """A page of the load's units of this system, in unit order: an array for each of `Unit`'s fields."""
+        made = list(map(tuple.__new__, repeat(Unit), zip(*fields, strict=True)))
+        self._units.update(zip(fields[0], made, strict=True))
+        self._other_units.extend(fields[0])  # the load reads them by unit ID: in order
+        self._watched.update(compress(fields[0], fields[_WATCH]))
 
     def loaded(self, row: Talkgroup) -> None:
         self._rows[row.group] = row

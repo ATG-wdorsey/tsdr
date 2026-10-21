@@ -1,3 +1,4 @@
+import logging
 import math
 import time
 from argparse import Namespace
@@ -9,16 +10,20 @@ from typing import cast
 from tsdr.core.sdr.engine import get_engine
 from tsdr.core.sdr.exceptions import SDRException
 from tsdr.core.sdr.pipeline.stages.demodulator_stage import DemodulatorStage
-from tsdr.radio.decoders.p25 import rr_import, systems
+from tsdr.radio.decoders.p25 import activity_log, rr_import, systems
 from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.radio.decoders.p25.decoder import P25Decoder, rate_text
-from tsdr.radio.decoders.p25.systems import SystemState
-from tsdr.tui.commands._format import success
-from tsdr.tui.commands.base import Command, CommandParser, Completion
+from tsdr.radio.decoders.p25.systems import NOT_UNITS_FROM, SystemState, is_unit
+from tsdr.radio.decoders.p25.units import format_alias, format_unit, redacted
+from tsdr.tui.commands._format import error, safe, success
+from tsdr.tui.commands.base import Command, CommandExit, CommandParser, Completion
 from tsdr.tui.commands.sdr._utils import device_id_completions, get_focused_device_id
 from tsdr.tui.markup import escape
+from tsdr.tui.widgets.p25_panel import ago
 
 _ON_OFF = {"on": True, "off": False}
+logger = logging.getLogger(__name__)
+
 ALIAS_MAX = 64
 
 
@@ -69,8 +74,77 @@ def _groups(groups: list[int]) -> list[int]:
     """Talkgroup numbers as given, or raise SDRException for one outside 1-65,535 (3.3; R58-7)."""
     bad = [g for g in groups if not 1 <= g <= 65_535]
     if bad:
-        raise SDRException(f"Not a talkgroup: {', '.join(map(str, bad))} (1 to 65535)")
+        # under the switch the numbers aren't repeated: one typed here may be a unit ID (9.3, R80-1)
+        shown = "" if redacted() else f": {', '.join(map(str, bad))}"
+        raise SDRException(f"Not a talkgroup{shown} (1 to 65535)")
     return groups
+
+
+def _units(texts: list[str]) -> list[int]:
+    """Unit IDs as given (decimal, or hex with 0x), or raise SDRException; the text isn't echoed (it may be a unit ID:
+    9.3)."""
+    out = []
+    for t in texts:
+        try:
+            unit = int(t, 16) if t.lower().startswith("0x") else int(t) if t.isdecimal() else None
+        except ValueError:
+            unit = None
+        if unit is None or not is_unit(unit):
+            raise SDRException(
+                f"Not a unit ID (1 to {NOT_UNITS_FROM - 1}, or 0x1 to 0x{NOT_UNITS_FROM - 1:X})"
+            )
+        out.append(unit)
+    return out
+
+
+UNITS_LISTED = 200  # `p25 units` lists at most this many (the panel's units view holds them all)
+
+
+def _unit_list(system: tuple[int, int]) -> str:
+    """The units view's order: this session's first, then the others; at most UNITS_LISTED lines."""
+    table = systems.get(*system)
+    if table is None:
+        return "No units heard yet"
+    session, others = table.unit_order()
+    ids = session + others
+    if not ids:
+        return "No units heard yet"
+    now = time.time()
+    lines = []
+    for unit in ids[:UNITS_LISTED]:
+        u = table.unit(unit)
+        if u is None:
+            continue
+        seen = (
+            f"seen {ago(max(0.0, now - u.last_seen))} ago"
+            if u.last_seen is not None
+            else "never heard"
+        )
+        lines.append(
+            f"  {format_unit(system, unit):>8} "
+            + ("[cyan]watched[/]    " if u.watch else "[dim]not watched[/]")
+            + (f"  {escape(format_alias(u.alias))}" if u.alias else "")
+            + (f"  TG {u.last_group}" if u.last_group is not None else "")
+            + f"  {seen}  {u.transmissions} tx"
+        )
+    if len(ids) > UNITS_LISTED:
+        lines.append(
+            f"  … and {len(ids) - UNITS_LISTED} more (the P25 panel's units view lists them all)"
+        )
+    return "\n".join(lines)
+
+
+def _activity(file: str | None) -> str:
+    """`p25 log <file>|off` (9.4, Table F): the console's, set once per session; the path checked here."""
+    log = activity_log.get()
+    if file is None:
+        return escape(log.describe())
+    if file == "off":
+        return success(escape(log.stop()))
+    try:
+        return success(escape(log.start(Path(file))))
+    except ValueError as e:
+        raise SDRException(f"P25 activity log: {e}") from e
 
 
 def _parse_system(text: str) -> tuple[int, int]:
@@ -230,8 +304,34 @@ class P25Command(Command):
     def description(self) -> str:
         return "P25 trunking: the talkgroups followed, their names, the database (also the P25 panel's keys, Tab)"
 
+    def execute(self, argv: list[str]) -> str:
+        """Under the switch (9.3): a parse error answered with the usage line only (argparse's errors quote the words
+        typed: R79-2), and the command run here so that an OSError is logged by its type, never with the traceback whose
+        text may name a file typed (R81-1). The registry masks the words typed in every reply (R80-1, R81-1)."""
+        if not (redacted() and argv):
+            return super().execute(argv)
+        parser = self._build_parser()
+        try:
+            args = parser.parse_args(argv)
+        except CommandExit as e:
+            if e.status != 2:
+                return safe(e.message)  # `--help`: the parser's own text
+            known = self._sub.choices.get(argv[0])
+            usage = (known or parser).format_usage().strip()
+            return safe(
+                f"Error: not a valid p25 command (the words aren't repeated: TSDR_REDACT_UNIT_IDS); {usage}"
+            )
+        try:
+            return self.run(args)
+        except (SDRException, ValueError) as e:
+            return error(safe(str(e)))
+        except OSError as e:
+            logger.warning("command_os_error command=p25 error=%s", type(e).__name__)
+            return error(safe(e.strerror or type(e).__name__))
+
     def configure(self, parser: CommandParser) -> None:
         sub = parser.add_subparsers(dest="subcommand")
+        self._sub = sub  # the last parser built's subcommands (`execute`'s usage line)
         follow = sub.add_parser("follow", help="follow <TG>... on|off, or follow all|none")
         follow.add_argument("targets", nargs="+")
         new = sub.add_parser("new", help="whether newly heard talkgroups are followed")
@@ -265,10 +365,24 @@ class P25Command(Command):
             "--follow", choices=sorted(_ON_OFF), help="follow the new talkgroups or not"
         )
         sub.add_parser("talkgroups", help="list the talkgroups heard")
+        unit = sub.add_parser(
+            "unit",
+            help="unit watch <ID>... on|off (follow its calls), unit alias <ID> <name>|--clear (a name beginning with"
+            " '-': unit alias <ID> -- <name>), unit delete <ID>...",
+        )
+        unit.add_argument("action", choices=("watch", "alias", "delete"))
+        unit.add_argument("words", nargs="+")
+        unit.add_argument("--clear", action="store_true", help="remove the alias")
+        sub.add_parser("units", help="list the units heard and named (this session's first)")
         sub.add_parser(
             "fit", help="set the capture's center and rate to hold the site's channels heard"
         )
         sub.add_parser("db", help="the P25 database: its file, its state, what isn't saved")
+        log = sub.add_parser(
+            "log",
+            help="log <file>: a CSV row per call heard (the activity log); log off; log: its state",
+        )
+        log.add_argument("file", nargs="?")
         for name in (
             "follow",
             "new",
@@ -278,6 +392,8 @@ class P25Command(Command):
             "delete",
             "import",
             "talkgroups",
+            "unit",
+            "units",
             "fit",
         ):
             sub.choices[name].add_argument("--device", dest="device_id")
@@ -287,6 +403,8 @@ class P25Command(Command):
             return self.help_text()
         if args.subcommand == "db":
             return _db()
+        if args.subcommand == "log":
+            return _activity(args.file)
         device_id = getattr(args, "device_id", None) or get_focused_device_id()
         if args.subcommand == "fit":
             return _fit(device_id)
@@ -352,6 +470,10 @@ class P25Command(Command):
                 f"Deleted: {', '.join(map(str, numbers))}",
                 deleted,
             )
+        if args.subcommand == "unit":
+            return self._unit(system, args.action, args.words, args.clear)
+        if args.subcommand == "units":
+            return _unit_list(system)
         if args.subcommand == "talkgroups":
             table = systems.get(*system)
             rows = table.rows() if table is not None else []
@@ -367,15 +489,68 @@ class P25Command(Command):
         raise SDRException(f"Unknown subcommand: {args.subcommand}")
 
     @staticmethod
+    def _unit(system: tuple[int, int], action: str, words: list[str], clear: bool) -> str:
+        """`p25 unit watch|alias|delete` (9.2, Table G rows 3-5)."""
+        if action == "watch":
+            *texts, state = words
+            if state not in _ON_OFF or not texts:
+                raise SDRException("Usage: p25 unit watch <ID>... on|off")
+            units = _units(texts)
+            on = _ON_OFF[state]
+
+            def watch(st: SystemState) -> None:
+                for u in units:
+                    st.set_watch(u, on)
+
+            shown = ", ".join(format_unit(system, u) for u in units)
+            return _change(system, watch, f"Unit {shown}: {'watched' if on else 'not watched'}")
+        if action == "alias":
+            (unit,) = _units(words[:1])
+            name = systems.one_line(" ".join(words[1:])).strip()
+            if clear == bool(name):
+                raise SDRException(
+                    "Usage: p25 unit alias <ID> <name>, or p25 unit alias <ID> --clear"
+                )
+            if len(name) > ALIAS_MAX:
+                raise SDRException(f"An alias is at most {ALIAS_MAX} characters")
+            who = format_unit(system, unit)
+            done = (
+                f"Unit {who}: alias '{escape(format_alias(name))}'"
+                if name
+                else f"Unit {who}: alias cleared"
+            )
+            return _change(system, lambda st: st.set_unit_alias(unit, name or None), done)
+        units = _units(words)
+
+        def deleted(gone: object) -> str:
+            had = cast(list[int], gone)
+            missing = len(units) - len(had)
+            text = (
+                f"Deleted: unit {', '.join(format_unit(system, u) for u in had)}"
+                if had
+                else "Nothing deleted"
+            )
+            return text + (f" ({missing} without a row)" if missing else "")
+
+        return _change(system, lambda st: st.delete_units(units), "Units deleted", deleted)
+
+    @staticmethod
     def _follow(system: tuple[int, int], targets: list[str]) -> str:
         if targets in (["all"], ["none"]):
             on = targets == ["all"]
+            table = systems.get(*system)
+            watched = len(table.watched()) if table is not None else 0
+            still = (
+                f"; {watched} watched unit{'s' if watched != 1 else ''} still followed"
+                if watched
+                else ""
+            )
             return _change(
                 system,
                 lambda st: st.set_all(on),
                 "Following every talkgroup heard, and newly heard ones"
                 if on
-                else "Following none, nor newly heard ones",
+                else "Following none, nor newly heard ones" + still,
             )
         *texts, state = targets
         if state not in _ON_OFF or not texts or not all(g.isdecimal() for g in texts):
@@ -407,4 +582,10 @@ class P25Command(Command):
             return [Completion(w) for w in ("all", "none", "on", "off") if w.startswith(prefix)]
         if subcommand == "priority":
             return [Completion("none")] if "none".startswith(prefix) else []
+        if subcommand == "unit":
+            return [
+                Completion(w)
+                for w in ("watch", "alias", "delete", "on", "off")
+                if w.startswith(prefix)
+            ]
         return []

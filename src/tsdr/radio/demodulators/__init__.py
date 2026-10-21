@@ -80,6 +80,8 @@ class Demodulator(ABC):
     HAS_TEXT: ClassVar[bool] = False
     # Its audio is decoded from a digital codec (AudioBatch.codec): never denoised.
     CODEC_AUDIO: ClassVar[bool] = False
+    # The device it runs on, set by its stage: a decoder's own outputs may name it (the P25 activity log's radio)
+    radio: str = ""
     SIDEBAND: ClassVar[Literal["upper", "lower"] | None] = None
     FIXED_CHANNEL_BANDWIDTH: ClassVar[float | None] = None
     FIXED_SAMPLE_RATE: ClassVar[float | None] = None

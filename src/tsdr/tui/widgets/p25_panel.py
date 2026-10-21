@@ -12,6 +12,7 @@ what a key acts on, the confirmation pending. The widget (`p25_widget.py`) rende
 from __future__ import annotations
 
 import time
+from bisect import bisect_left
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
@@ -20,13 +21,14 @@ from typing import Any, overload
 from rich.cells import cell_len
 from rich.text import Text
 
+from tsdr.radio.decoders.p25 import activity_log, systems, voice
 from tsdr.radio.decoders.p25 import store as p25store
-from tsdr.radio.decoders.p25 import systems, voice
 from tsdr.radio.decoders.p25.decoder import P25Channel, P25LogEntry, P25Snapshot, rate_text
+from tsdr.radio.decoders.p25.units import format_alias, format_unit
 from tsdr.tui.markup import escape
 
-VIEWS = ("channels", "talkgroups", "log")
-TITLES = {"channels": "CHANNELS", "talkgroups": "TALKGROUPS", "log": "CALL LOG"}
+VIEWS = ("channels", "talkgroups", "log", "units")
+TITLES = {"channels": "CHANNELS", "talkgroups": "TALKGROUPS", "log": "CALL LOG", "units": "UNITS"}
 MIN_ROWS = 12
 CONFIRM_S = 5.0
 NAME_MAX = 24  # a name's column at most this wide (in full on the detail line)
@@ -175,18 +177,38 @@ def fit(cells: list[Cell], width: int) -> str:
 
 @dataclass(frozen=True)
 class Target:
-    """What a row's key acts on: a talkgroup of a system (units in M4b3)."""
+    """What a row's key acts on: a talkgroup of a system."""
 
     system: tuple[int, int] | None
     group: int
+
+    def label(self) -> str:
+        return f"TG {self.group}"
+
+
+@dataclass(frozen=True)
+class UnitTarget:
+    """What a units view row's key acts on: a unit of a system (9.2)."""
+
+    system: tuple[int, int] | None
+    unit: int
+
+    def label(self) -> str:
+        return f"unit {format_unit(self.system, self.unit)}"
 
 
 class Rows(Sequence["Row"]):
     """A view's rows, each built when read: a talkgroups view can hold 20,000 (the envelope), of which a refresh reads a
     page (DESIGN-M4b 14: the panel's reads <= 10 ms)."""
 
-    def __init__(self, ids: list, key: Callable[[Any], object], make: Callable[[Any], Row]) -> None:
-        self._ids, self._key, self._make = ids, key, make
+    def __init__(
+        self,
+        ids: list,
+        key: Callable[[Any], object],
+        make: Callable[[Any], Row],
+        find: Callable[[object], int | None] | None = None,
+    ) -> None:
+        self._ids, self._key, self._make, self._find = ids, key, make, find
         self._built: dict[int, Row] = {}
         self._where: dict[object, int] | None = None
 
@@ -212,6 +234,8 @@ class Rows(Sequence["Row"]):
         return row
 
     def index_of(self, key: object) -> int | None:
+        if self._find is not None:
+            return self._find(key)
         if self._where is None:
             self._where = {self._key(x): i for i, x in enumerate(self._ids)}
         return self._where.get(key)
@@ -227,8 +251,8 @@ def index_of(rows: Sequence[Row], key: object) -> int | None:
 @dataclass(frozen=True)
 class Row:
     key: object
-    target: Target
-    followed: bool  # its talkgroup chosen (the row's color)
+    target: Target | UnitTarget
+    followed: bool  # its call chosen, or its unit watched (the row's color)
     build: Callable[[int], str]  # its line at a width
     detail: Callable[[], str]  # the detail line, for the cursor row
 
@@ -245,7 +269,7 @@ class P25PanelState:
         # a confirmation: (True for all, False for none, captured system, when), or ("delete", captured target, when)
         self.pending: tuple[object, object, float] | None = None
         # `r`: the target captured and the alias it had (Table E)
-        self.prompt: tuple[Target, str] | None = None
+        self.prompt: tuple[Target | UnitTarget, str] | None = None
         self.width = 42
         self.shown = MIN_ROWS
         self._alerted: set[int] = set()  # calls already announced outside the capture
@@ -269,9 +293,14 @@ class P25PanelState:
     def shown_system(self) -> tuple[int, int] | None:
         """The system the view shows, which `a`, `n` and `N` act on: the talkgroups view's is its NAC's when no
         broadcast has named one (3.1b)."""
-        if VIEWS[self.view] == "talkgroups":
+        if VIEWS[self.view] in ("talkgroups", "units"):
             return self.nac_system()[0]
         return self.system
+
+    def watched(self) -> int:
+        """How many units of the shown system are watched (the header: 9.2)."""
+        state = self._state(self.shown_system())
+        return len(state.watched()) if state is not None else 0
 
     def follow_new(self) -> bool | None:
         """`new:` in the header: the shown system's setting for newly heard talkgroups, the one `N` toggles (review 53,
@@ -330,6 +359,8 @@ class P25PanelState:
             return self._channel_rows(snap)
         if view == "talkgroups":
             return self._talkgroup_rows(snap)
+        if view == "units":
+            return self._unit_rows()
         return self._log_rows(snap)
 
     def _state(self, system: tuple[int, int] | None) -> systems.SystemState | None:
@@ -357,6 +388,10 @@ class P25PanelState:
         state = self._state(system)
         out, seen, freqs = [], set(), set()
         names = {c.call.group: self._name(system, c.call.group) for c in snap.channels}
+        for c in snap.channels:
+            if state is not None and state.is_watched(c.call.source):
+                # a watched talker's call shows the unit (9.2)
+                names[c.call.group] = format_unit(system, c.call.source, named=True)
         name_w = self._name_width(list(names.values()))
         for c in snap.channels:  # newest first: one row per talkgroup, its latest call (39-F1)
             key = (system, c.call.group)
@@ -367,6 +402,7 @@ class P25PanelState:
             freq = c.call.frequency_hz
             snr = self.channel_snr.get(freq) if freq is not None and freq not in freqs else None
             freqs.add(freq)
+            # its talkgroup's choice (Space toggles it); a watched talker shows by its name (9.2)
             followed = state.follows(c.call.group) if state is not None else snap.follow_new
             out.append(
                 Row(
@@ -443,6 +479,13 @@ class P25PanelState:
                 + (f" slot {call.slot}" if call.slot is not None else "")
             )
         parts.append(self._call_encryption(c, snap))
+        if call.source is not None:
+            state = self._state(self.system)
+            watched = state is not None and state.is_watched(call.source)
+            parts.append(
+                f"from {escape(format_unit(self.system, call.source, named=True))}"
+                + (" (watched)" if watched else "")
+            )
         if call.emergency:
             parts.append("[bold red]EMERG[/bold red]")
         if c.inside is False and snap.capture is not None:
@@ -532,6 +575,80 @@ class P25PanelState:
             parts.append("NAC " + ",".join(f"{n:03X}" for n, _ in r.nac_list()))
         if r.category:
             parts.append(escape(r.category))
+        return "  ".join(parts)
+
+    def _unit_rows(self) -> Sequence[Row]:
+        """Every unit of the shown system: this session's first, then the others, each by ID (9.1)."""
+        system, _ = self.nac_system()
+        state = self._state(system)
+        if state is None:
+            return []
+        session, others = state.unit_order()
+        ids = session + others
+        snap = self.snapshot
+        now = (
+            snap.time if snap is not None else time.time()
+        )  # capture time, as the other views' ages
+
+        def make(unit: int) -> Row:
+            # deleted since: shown as a row without data
+            u = state.unit(unit) or systems.Unit(unit)
+            return Row(
+                (system, "unit", unit),
+                UnitTarget(system, unit),
+                u.watch,
+                partial(self._unit_line, u, system, now),
+                partial(self._unit_detail, u, system, now),
+            )
+
+        def find(key: object) -> int | None:
+            if not isinstance(key, tuple) or len(key) != 3 or key[:2] != (system, "unit"):
+                return None
+            unit = key[2]
+            for base, part in ((0, session), (len(session), others)):
+                i = bisect_left(part, unit)
+                if i < len(part) and part[i] == unit:
+                    return base + i
+            return None
+
+        return Rows(ids, lambda u: (system, "unit", u), make, find)
+
+    @staticmethod
+    def _unit_line(u: systems.Unit, system: tuple[int, int] | None, now: float, width: int) -> str:
+        wide = width >= 60
+        heard = ago(max(0.0, now - u.last_seen)) if u.last_seen is not None else "-"
+        cells = [
+            Cell(format_unit(system, u.unit), 9, width=8),
+            Cell(format_alias(u.alias), 2, width=NAME_MAX if wide else 0, cut=4),
+            Cell(
+                (f"TG {u.last_group}" if wide else str(u.last_group))
+                if u.last_group is not None
+                else "",
+                6,
+                width=8 if wide else 5,
+            ),
+            Cell(heard + (" ago" if wide and u.last_seen is not None else ""), 6, ">", width=4),
+            Cell(f"{u.transmissions}" + (" tx" if wide else "x"), 5, ">", width=4),
+        ]
+        return fit(cells, width)
+
+    @staticmethod
+    def _unit_detail(u: systems.Unit, system: tuple[int, int] | None, now: float) -> str:
+        parts = [f"unit {format_unit(system, u.unit)}"]
+        if u.alias:
+            parts.append(escape(format_alias(u.alias)))
+        parts.append("watched" if u.watch else "not watched")
+        if u.last_group is not None:
+            parts.append(f"talked on TG {u.last_group}")
+        if u.last_aff_group is not None:
+            parts.append(f"affiliated to TG {u.last_aff_group}")
+        if u.last_rfss is not None and u.last_site is not None:
+            parts.append(f"site {u.last_rfss}-{u.last_site}")
+        if u.last_seen is not None:
+            parts.append(f"seen {ago(max(0.0, now - u.last_seen))} ago")
+        else:
+            parts.append("never heard")
+        parts.append(f"{u.transmissions} transmission{'s' if u.transmissions != 1 else ''}")
         return "  ".join(parts)
 
     def _log_rows(self, snap: P25Snapshot) -> list[Row]:
@@ -638,13 +755,13 @@ class P25PanelState:
         else:
             self.anchor()
 
-    def _target(self) -> tuple[Target | None, str | None]:
+    def _target(self) -> tuple[Target | UnitTarget | None, str | None]:
         """The target of an action key: the cursor row's, or None and why (the row has gone: the cursor takes the row
         at its place, for the next key)."""
         target, why, _ = self._target_row()
         return target, why
 
-    def _target_row(self) -> tuple[Target | None, str | None, Row | None]:
+    def _target_row(self) -> tuple[Target | UnitTarget | None, str | None, Row | None]:
         """`_target`, with the cursor's row (read once per key: R58-5)."""
         rows = self.rows()
         i = self.cursor(rows)
@@ -653,7 +770,7 @@ class P25PanelState:
         row = rows[i]
         if row.key != self._key:
             self._key = row.key
-            return None, f"P25: that row has gone; the cursor is on TG {row.target.group} now", None
+            return None, f"P25: that row has gone; the cursor is on {row.target.label()} now", None
         if row.target.system is None:
             return None, "P25: that call's system wasn't known", None
         return row.target, None, row
@@ -670,7 +787,9 @@ class P25PanelState:
                 if key != "y":
                     return "P25: cancelled"  # the key does nothing else (R44-8)
                 if what == "delete":
-                    assert isinstance(captured, Target) and captured.system is not None
+                    assert (
+                        isinstance(captured, (Target, UnitTarget)) and captured.system is not None
+                    )
                     return self._delete(captured)
                 assert isinstance(captured, tuple)
                 where = "" if captured == self.system else f" ({self.system_label(captured)})"
@@ -680,6 +799,11 @@ class P25PanelState:
                     if on
                     else f"P25: following none, nor newly heard ones{where}"
                 )
+                state = self._state(captured)
+                watched = len(state.watched()) if state is not None else 0
+                if not on and watched:
+                    # `none` leaves watch alone (R44-3): said what still plays (the owner, question 3)
+                    done += f"; {watched} watched unit{'s' if watched != 1 else ''} still followed"
                 return self._apply(captured, lambda st: st.set_all(on), done)
         rows = self.rows()
         match key:
@@ -730,16 +854,20 @@ class P25PanelState:
             case "delete":
                 target, why = self._target()
                 if target is None:
-                    return why or "P25: no talkgroup here"
+                    return why or "P25: no row here"
                 self.pending = ("delete", target, now)
-                return f"P25: delete TG {target.group}{self._where(target)}? Press y to confirm"
+                return f"P25: delete {target.label()}{self._where(target)}? Press y to confirm"
             case "r":
                 target, why = self._target()
                 if target is None:
-                    return why or "P25: no talkgroup here"
+                    return why or "P25: no row here"
                 state = self._state(target.system)
-                row = state.get(target.group) if state is not None else None
-                self.prompt = (target, (row.alias or "") if row is not None else "")
+                if isinstance(target, UnitTarget):
+                    unit = state.unit(target.unit) if state is not None else None
+                    self.prompt = (target, (unit.alias or "") if unit is not None else "")
+                else:
+                    row = state.get(target.group) if state is not None else None
+                    self.prompt = (target, (row.alias or "") if row is not None else "")
                 return None
             case "s":
                 self.sort_heard = not self.sort_heard
@@ -772,7 +900,7 @@ class P25PanelState:
     def system_label(self, system: tuple[int, int]) -> str:
         return system_name(system, self._shared_sysid(system))
 
-    def _where(self, target: Target) -> str:
+    def _where(self, target: Target | UnitTarget) -> str:
         assert target.system is not None
         return "" if target.system == self.system else f" ({self.system_label(target.system)})"
 
@@ -795,6 +923,15 @@ class P25PanelState:
         if target is None or row is None:
             return why or "P25: no talkgroup here"
         assert target.system is not None
+        if isinstance(target, UnitTarget):
+            # the units view: watch (9.2), as the row shows it
+            watch = not row.followed
+            unit = target.unit
+            return self._apply(
+                target.system,
+                lambda st: st.set_watch(unit, watch),
+                f"P25: {target.label()}{self._where(target)} {'watched' if watch else 'not watched'}",
+            )
         # as the row shows it (the table's choice, or the default while the database loads)
         on = not row.followed
         return self._apply(
@@ -806,7 +943,7 @@ class P25PanelState:
     def _priority(self) -> str:
         """`p`: the row's talkgroup becomes its system's priority talkgroup, or stops being it (section 8)."""
         target, why = self._target()
-        if target is None:
+        if target is None or isinstance(target, UnitTarget):
             return why or "P25: no talkgroup here"
         assert target.system is not None
         group = None if self._is_priority(target.system, target.group) else target.group
@@ -820,7 +957,7 @@ class P25PanelState:
 
     def _rescan(self) -> str:
         target, why = self._target()
-        if target is None:
+        if target is None or isinstance(target, UnitTarget):
             return why or "P25: no talkgroup here"
         assert target.system is not None
         return self._apply(
@@ -829,10 +966,19 @@ class P25PanelState:
             f"P25: TG {target.group}{self._where(target)}: its next encrypted call is looked at",
         )
 
-    def _delete(self, target: Target) -> str:
+    def _delete(self, target: Target | UnitTarget) -> str:
         """`y` after Del: the captured target deleted, whatever the rows or the system are by now (D3)."""
         assert target.system is not None
         state = self._state(target.system)
+        if isinstance(target, UnitTarget):
+            unit = target.unit
+            if state is not None and state.unit(unit) is None:
+                return f"P25: {target.label()}{self._where(target)} is already gone"
+            return self._apply(
+                target.system,
+                lambda st: st.delete_units([unit]),
+                f"P25: {target.label()}{self._where(target)} deleted (heard again, it's a new unit)",
+            )
         if state is not None and state.get(target.group) is None:
             return f"P25: TG {target.group}{self._where(target)} is already gone"
         return self._apply(
@@ -849,6 +995,16 @@ class P25PanelState:
         self.prompt = None
         name = systems.one_line(text).strip()[:ALIAS_MAX]
         assert target.system is not None
+        if isinstance(target, UnitTarget):
+            unit = target.unit
+            done = (
+                f"P25: {target.label()}{self._where(target)}: alias '{escape(format_alias(name))}'"
+                if name
+                else f"P25: {target.label()}{self._where(target)}: alias cleared"
+            )
+            return self._apply(
+                target.system, lambda st: st.set_unit_alias(unit, name or None), done
+            )
         done = (
             f"P25: TG {target.group}{self._where(target)}: alias '{escape(name)}'"  # R58-3
             if name
@@ -862,7 +1018,7 @@ class P25PanelState:
     def prompt_label(self) -> str:
         assert self.prompt is not None
         target, _ = self.prompt
-        return f"Alias for TG {target.group}{self._where(target)}: "
+        return f"Alias for {target.label()}{self._where(target)}: "
 
     # --- the alert ---
 
@@ -878,7 +1034,7 @@ class P25PanelState:
                 c.inside is False
                 and c.call.slot is None
                 and c.call.frequency_hz is not None
-                and (state is None or state.follows(c.call.group))
+                and (state is None or state.chosen(c.call.group, c.call.source))
             ):
                 low, high = snap.capture
                 freq = c.call.frequency_hz / 1e6
@@ -921,6 +1077,9 @@ class P25PanelState:
                 f"P25: {busy} change{'s' if busy != 1 else ''} not saved yet (database busy)"
             )
         self._busy_said = bool(busy)  # said again only after they commit and a new delay begins
+        failed = activity_log.get().notice()  # a write that failed (Table F): once
+        if failed is not None:
+            out.append(failed)
         state = self._state(self.system)
         for c in snap.channels:
             call = c.call
@@ -933,7 +1092,7 @@ class P25PanelState:
                 or call.cid in self._alerted
             ):
                 continue
-            if state is not None and not state.follows(call.group):
+            if state is not None and not state.chosen(call.group, call.source):
                 continue
             self._alerted.add(call.cid)
             fits = snap.fit is not None and snap.fit[3] <= snap.sample_rate  # `c` is enough (R56-5)

@@ -18,6 +18,7 @@ from tsdr.core.events.events import (
 )
 from tsdr.core.preferences import load_preferences
 from tsdr.core.sdr.engine import SDREngine
+from tsdr.radio.decoders.p25 import activity_log
 from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.tui.commands.base import Command
 from tsdr.tui.commands.registry import COMMANDS, execute
@@ -172,6 +173,7 @@ def run_headless(startup_commands: list[str]) -> int:
         logger.error("headless_shutdown_failed error=%r", e, exc_info=True)
     # after the decoders closed (their calls logged, their flushes queued): the final flush, 2 s at most
     unsaved = p25store.shutdown()
+    activity_log.get().shutdown()  # the rows of the calls the decoders closed, written (2 s at most)
     if unsaved:
         print(f"tsdr: {unsaved} P25 database change(s) not saved (see tsdr.log)", file=sys.stderr)
 

@@ -414,8 +414,10 @@ When the P25 panel has the keys (`Tab`, or a click in the panel), its title, its
 still work:
 
 - `↑` / `↓` (or `k` / `j`), `PgUp` / `PgDn`, `Home` / `End`: move the cursor (a click on a row puts it there).
-- `←` / `→`: switch the view: active channels, talkgroups, call log.
-- `Space` or `Enter`: follow the cursor row's talkgroup, or stop (a followed talkgroup's row is colored).
+- `←` / `→`: switch the view: active channels, talkgroups, call log, units.
+- `Space` or `Enter`: follow the cursor row's talkgroup, or stop (a followed talkgroup's row is colored). In the units
+  view: watch the unit, or stop. A watched unit's group calls are followed as if their talkgroup were (its own grants
+  and voice name it as the talker); `a` and `n` leave watching alone, and the header counts the units watched.
 - `a` / `n`: follow every talkgroup heard / none, and newly heard ones the same way (`y` confirms; the system is the
   one shown when you pressed `a` or `n`).
 - `N`: whether newly heard talkgroups are followed.
@@ -426,9 +428,12 @@ still work:
   header; turning it off, `n` and `Delete` clear it.
 - `s`: sort the talkgroups by number or by last heard.
 - `t`: the talkgroups heard on this NAC, or the whole system's (imported ones never heard included).
-- `r`: name the talkgroup (an alias, typed on the status line; empty removes it).
-- `Delete`: forget the talkgroup (`y` confirms): its choice, name and what was learned of it; heard again, it starts
-  afresh.
+- `r`: name the talkgroup, or in the units view the unit (an alias, typed on the status line; empty removes it).
+- `Delete`: forget the talkgroup or the unit (`y` confirms): its choice, name and what was learned of it; heard again,
+  it starts afresh.
+
+The units view lists every unit heard on the system, this session's first: when it was last seen, the talkgroup it
+last talked on, its transmissions, and on the cursor row the talkgroup it last affiliated to and its last site.
 
 The panel's first line says what the dial is on (control, voice or data channel, with the control channel's
 frequency); the call log shows each call's start time and outcome (the tags are explained in `?`); the active channels
@@ -439,7 +444,13 @@ inside and says that channels at the site's edge stay outside (`p25 fit` also ra
 
 In the console: `p25 follow <TG>... on|off`, `p25 follow all|none`, `p25 new on|off`, `p25 priority <TG>|none`,
 `p25 rescan <TG>... [--forget]`, `p25 alias <TG> <name>` (or `--clear`), `p25 delete <TG>...`, `p25 talkgroups`, `p25 db`,
+`p25 unit watch <ID>... on|off`, `p25 unit alias <ID> <name>` (or `--clear`), `p25 unit delete <ID>...`, `p25 units`,
 and `p25 fit`, which sets the capture's center and rate to hold the site's channels heard.
+
+**The activity log:** `p25 log <file>` writes a CSV row for every call as it ends (its radio, start, duration, system,
+NAC, talkgroup and name, frequency, outcome, encryption, emergency, and the units heard talking); `p25 log off` stops
+it, `p25 log` says where it goes. The file is yours: tsdr only appends to it (made again if deleted, readable by you
+alone), and a write that fails stops the log and says so.
 
 **Names from RadioReference:** `p25 import <file>` reads a talkgroup export of a trunked system (its Download menu: the
 columns Decimal, Hex, Alpha Tag, Mode, Description, Tag, Category; CSV or TSV) into the system heard, or the one named
@@ -448,7 +459,8 @@ yours comes first), and its modes hint at encryption until the talkgroup's own c
 An import never removes a talkgroup; new ones follow the setting for newly heard ones, or `--follow on|off`.
 
 **Kept across sessions:** the systems and sites heard, every talkgroup's choice, names, what was learned of its
-encryption, the NACs it was heard on and when, in `p25.sqlite3` in the configuration directory. Your changes are saved as
+encryption, the NACs it was heard on and when, every unit heard (with your watch and aliases), in `p25.sqlite3` in the
+configuration directory. Your changes are saved as
 you make them, what the decoder hears every minute and when you leave P25 or exit. A second tsdr running at the same
 time reads the file but doesn't change it, and says so; a file it can't read is left as it is, and P25 then keeps
 everything in memory only (`p25 db` shows the state). `--no-p25-db` keeps it all in memory. Keep `p25.sqlite3` a plain

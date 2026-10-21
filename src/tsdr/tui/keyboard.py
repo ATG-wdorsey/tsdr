@@ -17,6 +17,7 @@ from tsdr.core.tuning import active_demod_spec, current_spec_or_default
 from tsdr.core.units import parse_dial
 from tsdr.radio.audio_decoders import AUDIO_DECODERS, carried_decoder, with_decoder
 from tsdr.radio.decoders.dmr.decoder import AUDIO_SLOT_CHOICES
+from tsdr.radio.decoders.p25.units import format_alias
 from tsdr.radio.dsp.rnnoise import rnnoise_available
 from tsdr.tui._mixin_base import MixinBase
 from tsdr.tui.commands._format import freq_mhz, safe
@@ -38,6 +39,7 @@ from tsdr.tui.model import Edge, adjusted_db_max, adjusted_db_min
 from tsdr.tui.model.store import get_ui_store
 from tsdr.tui.pause import PAUSED_HINT, focused_paused
 from tsdr.tui.widgets import SpectrumWidget
+from tsdr.tui.widgets.p25_panel import UnitTarget
 from tsdr.tui.widgets.p25_widget import P25Widget
 from tsdr.tui.widgets.status_prompt import StatusPrompt
 
@@ -53,7 +55,7 @@ CHORD_TIMEOUT_S = 5.0
 FREQUENCY_PROMPT = "Frequency: "
 
 P25_PANEL_HINT = (
-    "P25 panel: ↑↓ rows  ←→ views  space follow  a/n all/none  N new  e rescan  p priority  t NAC/all  r name"
+    "P25 panel: ↑↓ rows  ←→ views  space follow/watch  a/n all/none  N new  e rescan  p priority  t NAC/all  r name"
     "  Del delete"
     "  Tab back"
 )
@@ -484,7 +486,10 @@ class KeyboardMixin(MixinBase):
             else:
                 self._prompt_kind = "p25_alias"
                 get_ui_store().update(status_prompt=widget.state.prompt_label())
-                prompt.open(widget.state.prompt[1], history="p25_alias")
+                unit = isinstance(widget.state.prompt[0], UnitTarget)
+                prompt.open(
+                    widget.state.prompt[1], history="p25_unit_alias" if unit else "p25_alias"
+                )
         widget.refresh()
         if message is not None:
             self.show_status(message)
@@ -589,7 +594,10 @@ class KeyboardMixin(MixinBase):
             self.show_status("P25: cancelled")
             return
         if text:
-            prompt.remember(text)
+            # a unit's alias kept masked under TSDR_REDACT_UNIT_IDS=1 (9.3), as typed otherwise
+            prompt.remember(
+                format_alias(text) if isinstance(widget.state.prompt[0], UnitTarget) else text
+            )
         self.show_status(widget.state.answer(text))
         widget.refresh()
 

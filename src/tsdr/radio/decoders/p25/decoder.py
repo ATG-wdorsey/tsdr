@@ -30,18 +30,19 @@ import logging
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
 from tsdr.core.events.events import DecodedMessage
 from tsdr.core.sdr.datatypes import AudioBatch, DemodStatus
-from tsdr.radio.decoders.p25 import fec, systems, tsbk, voice
+from tsdr.radio.decoders.p25 import activity_log, fec, systems, tsbk, voice
 from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.radio.decoders.p25.calls import CallRecord, CallTracker, P25Call, ReportWindow
 from tsdr.radio.decoders.p25.demod import OFFSET_AMBIGUITY_HZ, P25SymbolDemod
 from tsdr.radio.decoders.p25.follower import Follower, VoiceDecision
 from tsdr.radio.decoders.p25.phase1 import Nid, Phase1Framer, Tsbk, VoiceFrame
+from tsdr.radio.decoders.p25.units import format_unit
 from tsdr.radio.decoders.p25.voice_channel import VoiceChannel
 from tsdr.radio.demodulators import Demodulator
 from tsdr.radio.vocoder.agc import VoiceAGC
@@ -51,6 +52,10 @@ logger = logging.getLogger(__name__)
 
 # A snapshot lists up to this many calls, those heard within the last minute.
 _RECENT_CALLS = 8
+# The messages other than grants that name units (DESIGN-M4b 9.1)
+_UNIT_MESSAGES = frozenset(
+    {tsbk.UU_V_CH_GRANT, tsbk.GRP_AFF_RSP, tsbk.LOC_REG_RSP, tsbk.U_REG_RSP, tsbk.U_DE_REG_ACK}
+)
 _RECENT_S = 60.0
 # An adjacent site no longer announced for this long is dropped.
 _ADJACENT_EXPIRY_S = 120.0
@@ -217,6 +222,7 @@ class P25LogEntry:
     # a talkgroup number means something else on another system (review 41, R41-2).
     system: tuple[int, int] | None = None
     cid: int = 0  # the call's serial
+    nac: int | None = None  # the control channel's NAC when the call was first heard
 
 
 @dataclass(frozen=True)
@@ -312,6 +318,7 @@ class P25Decoder(Demodulator):
         self._sysid: int | None = None
         self._rfss: int | None = None
         self._site: int | None = None
+        self._site_sysid: int | None = None  # the system ID of the RFSS_STS_BCST that named them
         # (sysid, rfss, site) -> (channel, flags, last heard)
         self._adjacent: dict[tuple[int, int, int], tuple[int, int, float]] = {}
         self._cc_channel: int | None = None  # the control channel's own, from its broadcasts
@@ -560,10 +567,15 @@ class P25Decoder(Demodulator):
 
     def _report_voice(self, call: P25Voice, reason: str) -> None:
         self._dirty = True
+        system = self._system()
         who = f"TG {call.group}" if call.group is not None else "voice"
         if call.target is not None:
-            who = f"unit {call.target}"
-        src = f" from {call.source}" if call.source is not None else ""
+            who = f"unit {format_unit(system, call.target, named=True)}"
+        src = (
+            f" from {format_unit(system, call.source, named=True)}"
+            if call.source is not None
+            else ""
+        )
         if call.encrypted:
             state = " ENC" + (f" (ALGID 0x{call.algid:02x})" if call.algid is not None else "")
         else:
@@ -574,11 +586,12 @@ class P25Decoder(Demodulator):
                 timestamp=call.last_heard,
             )
         )
-        # Unit IDs (source, target) stay out of the log file.
         logger.info(
-            "p25_voice reason=%s group=%s unit_to_unit=%s algid=%s encrypted=%s emergency=%s",
+            "p25_voice reason=%s group=%s source=%s target=%s unit_to_unit=%s algid=%s encrypted=%s emergency=%s",
             reason,
             call.group,
+            format_unit(system, call.source),
+            format_unit(system, call.target),
             call.target is not None,
             "unknown" if call.algid is None else f"0x{call.algid:02x}",
             call.encrypted,
@@ -710,6 +723,7 @@ class P25Decoder(Demodulator):
             # its system ID must be the key's (3.1): it never names the system
             if self._sysid is None or f["sysid"] == self._sysid:
                 self._set_system(now, rfss=f["rfss"], site=f["site"], cc_channel=f["channel"])
+                self._site_sysid = f["sysid"]
                 table = self._table()
                 if table is not None:
                     table.heard_site(f["sysid"], f["rfss"], f["site"], self._cc_hz(), False, now)
@@ -725,10 +739,42 @@ class P25Decoder(Demodulator):
                 table.heard_site(*key, resolved[0] if resolved else None, True, now)
         elif msg.opcode in (tsbk.GRP_V_CH_GRANT, tsbk.GRP_V_CH_GRANT_UPDT_EXP):
             self._grant(f["group"], f["channel"], f["svcopts"], f.get("source"), now)
+        elif msg.opcode in _UNIT_MESSAGES:
+            self._unit_message(msg.opcode, f, now)
         elif msg.opcode == tsbk.GRP_V_CH_GRANT_UPDT:
             self._grant(f["group1"], f["channel1"], None, None, now)
             if f["group2"] != f["group1"]:
                 self._grant(f["group2"], f["channel2"], None, None, now)
+
+    def _unit_message(self, opcode: int, f: dict[str, int], now: float) -> None:
+        """9.1's messages other than grants, with a confirmed system (Table G rows 1-2): the units they name heard; an
+        accepted affiliation's talkgroup and site, an accepted registration's site. The site of a message for this
+        site is this control channel's, once RFSS_STS_BCST has named it (R47-11)."""
+        table = self._table()
+        if table is None:
+            return
+        here = (
+            (self._rfss, self._site) if self._rfss is not None and self._site is not None else None
+        )
+        if opcode == tsbk.UU_V_CH_GRANT:
+            table.unit_heard(f["source"], now)
+            table.unit_heard(f["target"], now)
+        elif opcode == tsbk.GRP_AFF_RSP:
+            accepted = f["gav"] == 0
+            table.unit_heard(
+                f["target"],
+                now,
+                aff_group=f["group"] if accepted else None,
+                site=here if accepted else None,
+            )
+        elif opcode == tsbk.LOC_REG_RSP:
+            table.unit_heard(
+                f["target"], now, site=(f["rfss"], f["site"]) if f["rv"] == 0 else None
+            )
+        elif opcode == tsbk.U_REG_RSP:
+            table.unit_heard(f["source"], now, site=here if f["rv"] == 0 else None)
+        elif opcode == tsbk.U_DE_REG_ACK:
+            table.unit_heard(f["source_id"], now)
 
     def _net_sts(self, key: tuple[int, int], channel: int, now: float) -> None:
         """D6 (DESIGN-M4b 3.1): the system is confirmed when two NET_STS_BCSTs in a row name it (one block passing its
@@ -747,6 +793,10 @@ class P25Decoder(Demodulator):
         if current is not None:
             self._reset_system()  # Table B row 15
         self._wacn, self._sysid = key
+        if self._site_sysid != key[1]:
+            # a site named before any system was known is this one's only with its system ID (3.1): not a unit's
+            # site, nor shown, when another system's broadcast named it
+            self._rfss = self._site = self._site_sysid = None
         self._dirty = True
         systems.confirm(key, now)  # its table (made, or at the store's load's end), its heard times
         self._set_system(now, cc_channel=channel)
@@ -772,6 +822,8 @@ class P25Decoder(Demodulator):
         call, new = self._tracker.message(
             self._system(), group, channel, svcopts, source, now, resolved
         )
+        if new:
+            call.nac = self._nac
         freq, slot = call.frequency_hz, call.slot
         if freq is not None and slot is None:
             low, high = self._span or (freq, freq)
@@ -783,9 +835,20 @@ class P25Decoder(Demodulator):
         if table is not None:
             flagged = None if svcopts is None else bool(svcopts & tsbk.SVC_ENCRYPTED)
             table.heard(group, now, new, flagged, self._nac)
+            if source is not None:
+                # 9.1: its talker heard, a transmission once per call and unit; never the site (a wide-area grant)
+                table.unit_heard(source, now, group=group, transmission=self._counted(call, source))
         reason = self._reports.reason(call, source, now)
         if reason is not None:
             self._report(call.view(), reason)
+
+    @staticmethod
+    def _counted(call: CallRecord, unit: int) -> bool:
+        """Whether this is the first time `unit` talks in `call` that a table records (3.4: once per call and unit)."""
+        if not systems.is_unit(unit) or unit in call.counted:
+            return False
+        call.counted.add(unit)
+        return True
 
     def _report(self, call: P25Call, reason: str) -> None:
         self._dirty = True
@@ -799,15 +862,19 @@ class P25Decoder(Demodulator):
             flags = " ENC?"  # no grant seen yet: unknown, not clear
         else:
             flags = (" ENC" if call.encrypted else "") + (" EMERG" if call.emergency else "")
-        src = f" from {call.source}" if call.source is not None else ""
+        src = (
+            f" from {format_unit(call.system, call.source, named=True)}"
+            if call.source is not None
+            else ""
+        )
         self._pending.append(
             DecodedMessage(text=f"TG {call.group}{src} on {where}{flags}", timestamp=call.last_seen)
         )
-        # Unit IDs (the source) stay out of the log file.
         logger.info(
-            "p25_call reason=%s group=%d frequency_hz=%s slot=%s svcopts=%s",
+            "p25_call reason=%s group=%d source=%s frequency_hz=%s slot=%s svcopts=%s",
             reason,
             call.group,
+            format_unit(call.system, call.source),
             call.frequency_hz,
             call.slot,
             "unknown" if call.svcopts is None else f"0x{call.svcopts:02x}",
@@ -973,7 +1040,7 @@ class P25Decoder(Demodulator):
             return "unknown"  # the dial unknown: nothing to shift from
         if not inside:
             return "outside"
-        if not state.follows(call.group):
+        if not state.chosen(call.group, call.source):
             return "not_followed"
         if call.flagged and state.skips_flagged(call.group):
             return "encrypted"
@@ -1047,15 +1114,20 @@ class P25Decoder(Demodulator):
         if mute != channel.muted_by_flag:
             channel.set_mute_flag(mute)  # D5: a grant's flag arriving after the take
         report = channel.feed(iq, now)
-        chosen = state.follows(call.group) if state is not None else True
+        table = self._table()
+        for v in report.voices:
+            if v.group == call.group and systems.is_unit(v.source):
+                # C2: its own voice names its talker, before the choice is read
+                talker = cast(int, v.source)
+                call.source = talker
+                call.talkers.add(talker)
+                if table is not None:
+                    counted = self._counted(call, talker)
+                    table.unit_heard(talker, now, group=call.group, transmission=counted)
+        chosen = state.chosen(call.group, call.source) if state is not None else True
         decision: VoiceDecision = f.voice(
             report, now, chosen, self._tracker.moved(call), call.active(now)
         )
-        for v in report.voices:
-            if v.group == call.group and v.source:
-                call.source = v.source  # C2: its own voice names its talker
-                call.talkers.add(v.source)
-        table = self._table()
         if decision.learn is not None:
             call.learned = decision.learn
             if table is not None:
@@ -1105,8 +1177,11 @@ class P25Decoder(Demodulator):
                 kid=kid,
                 system=call.system,
                 cid=call.cid,
+                nac=call.nac,
             )
         )
+        # 9.4: its activity log row (queued: the pipeline thread never waits on the file)
+        activity_log.get().row(self.radio, self._log[-1], tuple(sorted(call.talkers)))
         self._dirty = True
 
     def _system(self) -> tuple[int, int] | None:

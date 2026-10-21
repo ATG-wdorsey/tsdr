@@ -70,6 +70,7 @@ class DemodulatorStage:
         # and the capture's center, for those that decode other channels in it
         # (P25 following calls).
         if context.device_context is not None:
+            self._demodulator.radio = context.device_context.device_id
             self._demodulator.set_tuned_frequency(
                 int(context.device_context.config.tuned_frequency)
             )

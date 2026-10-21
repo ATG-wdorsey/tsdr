@@ -19,6 +19,7 @@ from tsdr.core.sdr.engine import SDREngine, get_engine
 from tsdr.core.search_control import SearchStepFollower
 from tsdr.core.tracing import log_stats, span
 from tsdr.core.tuning import flush_band_stack_writeback, subscribe_band_stack_writeback
+from tsdr.radio.decoders.p25 import activity_log
 from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.tui.commands._format import safe
 from tsdr.tui.console import CommandInputMixin
@@ -207,6 +208,7 @@ class TSDRApp(
         # after the decoders closed (their calls logged, their flushes queued): the final flush, 2 s at most; what
         # wasn't saved is printed once the terminal is back (`__main__`)
         self.p25_unsaved = p25store.shutdown()
+        activity_log.get().shutdown()  # the rows of the calls the decoders closed, written (2 s at most)
 
         get_clock_sync_monitor().shutdown()
 

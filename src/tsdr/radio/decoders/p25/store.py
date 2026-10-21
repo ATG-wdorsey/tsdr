@@ -30,11 +30,12 @@ import re
 import sqlite3
 import threading
 import time
+from bisect import bisect_right
 from collections.abc import Callable
 from pathlib import Path
 
-from tsdr.radio.decoders.p25 import systems
-from tsdr.radio.decoders.p25.systems import Site, SystemState, Talkgroup, Write, ms
+from tsdr.radio.decoders.p25 import systems, units
+from tsdr.radio.decoders.p25.systems import Site, SystemState, Talkgroup, Unit, Write, ms
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,9 @@ SCHEMA_VERSION = 2  # 2 (M4b3): the systems' priority and the units table
 # rows per read statement (R49-1; 2,500 since round 58's fixes: a page of the widest rows parsed in one call held the
 # GIL about 60 ms)
 PAGE_ROWS = 2_500
+# units per read statement (their own pages, column by column: a page of 10,000 of the widest parsed and checked in
+# about 20 ms; few statements, as each costs the store's thread a wait for the GIL beside a busy pipeline)
+UNIT_PAGE_ROWS = 10_000
 READ_AHEAD = 1 << 20  # bytes per read of the file's pass in order before the load
 FLUSH_EVERY_S = 60.0
 BUSY_NOTICE_S = 5.0  # a user's change not committed for this long is shown as not saved yet (R44-5)
@@ -158,6 +162,9 @@ def _upsert(table: str) -> str:
 
 _SQL = {t: _upsert(t) for t in _COLUMNS}
 _DELETE = "DELETE FROM talkgroups WHERE wacn = ? AND sysid = ? AND grp IN (SELECT value FROM json_each(?))"
+_DELETE_UNITS = (
+    "DELETE FROM units WHERE wacn = ? AND sysid = ? AND unit IN (SELECT value FROM json_each(?))"
+)
 _CLEAR_OVERRIDES = "UPDATE talkgroups SET follow = NULL WHERE wacn = ? AND sysid = ?"
 
 
@@ -169,6 +176,27 @@ def _type_check(table: str, cols: tuple[str, ...]) -> str:
         kinds = ["'text'" if c in _TEXT else "'integer'"] + (["'null'"] if c in _NULLABLE else [])
         bad.append(f"typeof({c}) NOT IN ({', '.join(kinds)})")
     return f"SELECT {', '.join(cols[: _KEYS[table]])} FROM {table} WHERE {' OR '.join(bad)} LIMIT 1"
+
+
+# A page of the load's units (`_parse`): UNIT_PAGE_ROWS of every system's in key order, each column an array of its
+# values as the file holds them; their types checked on the arrays (the GIL held 40 ms for 100,000, where SQLite's
+# `typeof` on every column took 190 ms)
+_UNITS_PAGE = (
+    f"SELECT json_array({', '.join(f'json_group_array({c})' for c in _COLUMNS['units'])}) "
+    "FROM (SELECT * FROM units @WHERE@ ORDER BY wacn, sysid, unit LIMIT ?)"
+)
+_UNITS_PAGE, _UNITS_PAGE_AFTER = (
+    _UNITS_PAGE.replace("@WHERE@ ", ""),
+    _UNITS_PAGE.replace("@WHERE@", "WHERE (wacn, sysid, unit) > (?, ?, ?)"),
+)
+_UNIT_TYPES = tuple(
+    frozenset({str if c in _TEXT else int} | ({type(None)} if c in _NULLABLE else set()))
+    for c in _COLUMNS["units"]
+)
+assert _COLUMNS["units"][2:] == Unit._fields
+_FIRST_SEEN, _LAST_SEEN, _WATCH = (
+    Unit._fields.index(f) for f in ("first_seen", "last_seen", "watch")
+)
 
 
 def _where(table: str, key: list | tuple) -> str:
@@ -223,6 +251,18 @@ def _statements(w: Write) -> list[tuple[str, tuple]]:
             for s in w.rows
         ]
         return [(_SQL["sites"], (json.dumps(rows),))]
+    if w.kind == "units":
+        rows = [
+            [
+                *w.key, u.unit, None if u.first_seen is None else ms(u.first_seen),
+                None if u.last_seen is None else ms(u.last_seen), u.transmissions, u.last_group, u.last_aff_group,
+                u.last_rfss, u.last_site, u.alias, int(u.watch),
+            ]
+            for u in w.rows
+        ]  # fmt: skip
+        return [(_SQL["units"], (json.dumps(rows),))]
+    if w.kind == "unit_delete":
+        return [(_DELETE_UNITS, (*w.key, json.dumps(list(w.rows))))]
     raise ValueError(f"unknown write {w.kind}")
 
 
@@ -700,8 +740,8 @@ class P25Store:
         file's content is external data (bit rot, a hand edit), checked before anything uses it (R58-2)."""
         for table in _COLUMNS:
             cols = _columns(table, version)
-            if not cols:
-                continue  # not in this version's file
+            if not cols or table == "units":
+                continue  # not in this version's file; the units: checked page by page as they are read (_parse)
             bad = db.execute(_type_check(table, cols)).fetchone()
             if bad is not None:
                 raise LoadError(
@@ -757,6 +797,43 @@ class P25Store:
                 ),
             )  # fmt: skip
             owner.loaded(row)
+        after: list | None = None
+        while version >= 2:
+            # 100,000 units in the envelope: few statements (beside a busy pipeline each waits for the GIL), each
+            # column an array, checked and converted column by column and the units made in C (map, zip)
+            if after is None:
+                (text,) = db.execute(_UNITS_PAGE, (UNIT_PAGE_ROWS,)).fetchone()
+            else:
+                (text,) = db.execute(_UNITS_PAGE_AFTER, (*after, UNIT_PAGE_ROWS)).fetchone()
+            cols = json.loads(text)
+            for col, ok in zip(cols, _UNIT_TYPES, strict=True):
+                if (
+                    not set(map(type, col)) <= ok
+                ):  # `_type_check`'s rule, as the talkgroups' (R58-2)
+                    i = next(i for i, v in enumerate(col) if type(v) not in ok)
+                    key = [cols[0][i], cols[1][i], cols[2][i]]
+                    raise LoadError(
+                        f"damaged: {_where('units', key)} holds a value of the wrong type (units)"
+                    )
+            fields = cols[2:]  # `Unit`'s, as memory holds them: times in seconds, watch a bool
+            for i in (_FIRST_SEEN, _LAST_SEEN):
+                fields[i] = [None if t is None else t / 1000 for t in fields[i]]
+            fields[_WATCH] = list(map(bool, fields[_WATCH]))
+            keys = list(zip(cols[0], cols[1], strict=True))
+            lo, n = 0, len(keys)
+            while lo < n:
+                hi = bisect_right(
+                    keys, keys[lo], lo
+                )  # this system's units: the page is in key order
+                owner = tables.get(keys[lo])
+                if owner is None:
+                    orphans["units"] = orphans.get("units", 0) + hi - lo
+                else:
+                    owner.loaded_units([f[lo:hi] for f in fields])
+                lo = hi
+            if n < UNIT_PAGE_ROWS:
+                break
+            after = [*keys[-1], fields[0][-1]]
         for table, n in orphans.items():
             logger.warning("p25_db_orphan table=%s rows=%d", table, n)
         return tables
@@ -789,7 +866,7 @@ def enable(directory: Path) -> P25Store | None:
     """The app's startup (TUI and headless): the store for the config directory, opened at the first P25 decoder. Not
     under TSDR_REDACT_UNIT_IDS=1 (9.3)."""
     global _store
-    if os.environ.get("TSDR_REDACT_UNIT_IDS") == "1":
+    if units.redacted():
         return None
     if _store is None:
         _store = P25Store(directory)
