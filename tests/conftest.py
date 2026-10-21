@@ -1,5 +1,7 @@
+import gc
 import time
 from collections import deque
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -55,6 +57,14 @@ def _block_audio_output(monkeypatch: pytest.MonkeyPatch) -> None:
         all_speakers=lambda: [_FakeSpeaker()],
     )
     monkeypatch.setattr(audio_worker_module, "soundcard", fake_sc)
+
+
+@pytest.fixture(autouse=True)
+def _unfrozen() -> Iterator[None]:
+    """No test leaves objects frozen (Q164: the P25 store's load freezes the process; frozen objects freed during a
+    later test made the mount test's freeze count fall)."""
+    yield
+    gc.unfreeze()
 
 
 @pytest.fixture(autouse=True)

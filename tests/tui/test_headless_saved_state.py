@@ -13,6 +13,8 @@ from tsdr.core import band_stack, bandplans, devices, memories, tuning_state
 from tsdr.core.directory import favorites
 from tsdr.core.preferences import load_preferences, save_tuning_state
 from tsdr.core.sdr import engine as engine_module
+from tsdr.tui import saved_state
+from tsdr.tui.commands.registry import COMMANDS
 from tsdr.tui.model import store as ui_store
 
 
@@ -32,9 +34,14 @@ def test_a_headless_run_saves_from_what_was_saved(
         (ui_store, "_store"),
     ):
         monkeypatch.setattr(module, name, getattr(module, name))  # put back after the run
+    for name in ("exit", "quit"):  # headless puts its own in the registry
+        monkeypatch.setitem(COMMANDS, name, COMMANDS[name])
     monkeypatch.setattr(headless, "_shutdown", threading.Event())
     monkeypatch.setattr(headless.signal, "signal", lambda *_args: None)
     monkeypatch.setattr(headless, "init_clock_sync_monitor", lambda: None)
+    monkeypatch.setattr(
+        saved_state, "get_clock_sync_monitor", lambda: None
+    )  # never reached: no NTP server
     monkeypatch.setattr(
         headless, "get_clock_sync_monitor", lambda: SimpleNamespace(shutdown=lambda: None)
     )
