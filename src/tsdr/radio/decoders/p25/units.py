@@ -5,7 +5,6 @@ the activity log and exceptions. Without it tsdr's own outputs are complete (the
 from __future__ import annotations
 
 import os
-from collections.abc import Container
 
 from tsdr.radio.decoders.p25 import systems
 
@@ -39,27 +38,20 @@ def format_alias(alias: str | None) -> str:
 
 
 # the words of `p25 unit ...` that are never a unit ID or an alias
-# The `p25` command's own words: its subcommands, option names and choices, and the targets `all`/`none` (a suite test
-# checks them against its parser). Under the switch every other word of a `p25` line may be a unit ID or an alias (R80-1)
-P25_WORDS = frozenset(
-    ("follow", "new", "rescan", "priority", "alias", "delete", "import", "talkgroups", "unit", "units", "fit", "db",
-     "log", "watch", "on", "off", "all", "none", "-h", "--help", "--device", "--clear", "--system", "--follow",
-     "--forget")
-)  # fmt: skip
+_UNIT_WORDS = frozenset({"watch", "alias", "delete", "on", "off", "--clear"})
 
 
-def mask_command(line: str, commands: Container[str] = ()) -> str:
-    """A console line as it is logged or kept. Under the switch (9.3; R47-5, R80-1): a `p25` line keeps only the
-    command's own words, every other word `<unit>`; a line whose first word isn't one of `commands` is masked whole
-    (a unit ID or an alias typed where a command goes); another command's line as typed (none takes a unit ID). Without
-    the switch, as typed."""
+def mask_command(line: str) -> str:
+    """A console line as it is logged or kept: under the switch, the unit IDs and aliases of `p25 unit ...` masked (R47-5);
+    without it, as typed."""
     if not redacted():
         return line
     words = line.split()
-    if not words:
+    if len(words) < 3 or words[:2] != ["p25", "unit"]:
         return line
-    if words[0] == "p25":
-        return " ".join(["p25"] + [w if w in P25_WORDS else MASK for w in words[1:]])
-    if commands and words[0] not in commands:
-        return " ".join([MASK] * len(words))
-    return line
+    out, device = words[:2], False
+    for w in words[2:]:
+        keep = w in _UNIT_WORDS or device or w == "--device"
+        device = w == "--device"
+        out.append(w if keep else MASK)
+    return " ".join(out)

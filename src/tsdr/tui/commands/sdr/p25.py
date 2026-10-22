@@ -1,4 +1,3 @@
-import logging
 import math
 import time
 from argparse import Namespace
@@ -14,16 +13,14 @@ from tsdr.radio.decoders.p25 import activity_log, rr_import, systems
 from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.radio.decoders.p25.decoder import P25Decoder, rate_text
 from tsdr.radio.decoders.p25.systems import NOT_UNITS_FROM, SystemState, is_unit
-from tsdr.radio.decoders.p25.units import format_alias, format_unit, redacted
-from tsdr.tui.commands._format import error, safe, success
-from tsdr.tui.commands.base import Command, CommandExit, CommandParser, Completion
+from tsdr.radio.decoders.p25.units import format_alias, format_unit
+from tsdr.tui.commands._format import success
+from tsdr.tui.commands.base import Command, CommandParser, Completion
 from tsdr.tui.commands.sdr._utils import device_id_completions, get_focused_device_id
 from tsdr.tui.markup import escape
 from tsdr.tui.widgets.p25_panel import ago
 
 _ON_OFF = {"on": True, "off": False}
-logger = logging.getLogger(__name__)
-
 ALIAS_MAX = 64
 
 
@@ -74,9 +71,7 @@ def _groups(groups: list[int]) -> list[int]:
     """Talkgroup numbers as given, or raise SDRException for one outside 1-65,535 (3.3; R58-7)."""
     bad = [g for g in groups if not 1 <= g <= 65_535]
     if bad:
-        # under the switch the numbers aren't repeated: one typed here may be a unit ID (9.3, R80-1)
-        shown = "" if redacted() else f": {', '.join(map(str, bad))}"
-        raise SDRException(f"Not a talkgroup{shown} (1 to 65535)")
+        raise SDRException(f"Not a talkgroup: {', '.join(map(str, bad))} (1 to 65535)")
     return groups
 
 
@@ -304,34 +299,8 @@ class P25Command(Command):
     def description(self) -> str:
         return "P25 trunking: the talkgroups followed, their names, the database (also the P25 panel's keys, Tab)"
 
-    def execute(self, argv: list[str]) -> str:
-        """Under the switch (9.3): a parse error answered with the usage line only (argparse's errors quote the words
-        typed: R79-2), and the command run here so that an OSError is logged by its type, never with the traceback whose
-        text may name a file typed (R81-1). The registry masks the words typed in every reply (R80-1, R81-1)."""
-        if not (redacted() and argv):
-            return super().execute(argv)
-        parser = self._build_parser()
-        try:
-            args = parser.parse_args(argv)
-        except CommandExit as e:
-            if e.status != 2:
-                return safe(e.message)  # `--help`: the parser's own text
-            known = self._sub.choices.get(argv[0])
-            usage = (known or parser).format_usage().strip()
-            return safe(
-                f"Error: not a valid p25 command (the words aren't repeated: TSDR_REDACT_UNIT_IDS); {usage}"
-            )
-        try:
-            return self.run(args)
-        except (SDRException, ValueError) as e:
-            return error(safe(str(e)))
-        except OSError as e:
-            logger.warning("command_os_error command=p25 error=%s", type(e).__name__)
-            return error(safe(e.strerror or type(e).__name__))
-
     def configure(self, parser: CommandParser) -> None:
         sub = parser.add_subparsers(dest="subcommand")
-        self._sub = sub  # the last parser built's subcommands (`execute`'s usage line)
         follow = sub.add_parser("follow", help="follow <TG>... on|off, or follow all|none")
         follow.add_argument("targets", nargs="+")
         new = sub.add_parser("new", help="whether newly heard talkgroups are followed")

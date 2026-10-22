@@ -4,9 +4,10 @@ import logging
 
 from textual import on, work
 
+from tsdr.radio.decoders.p25.units import mask_command
 from tsdr.tui._mixin_base import MixinBase
 from tsdr.tui.commands import registry
-from tsdr.tui.commands.registry import MenuItem, mask_line
+from tsdr.tui.commands.registry import MenuItem
 from tsdr.tui.console.history import get_history
 from tsdr.tui.console.terminal_input import TerminalInput
 from tsdr.tui.console.widget import ConsoleWidget
@@ -86,12 +87,11 @@ class CommandInputMixin(MixinBase):
             console.write_command("", "", prompt)
             return
 
-        get_history().add(mask_line(value))
+        get_history().add(mask_command(value))
 
         # Echo the command immediately so the prompt line paints before the
-        # command blocks; run the command after the next refresh. Under
-        # TSDR_REDACT_UNIT_IDS=1 the echo is masked as the history is (R81-1).
-        console.write_command(mask_line(value), "", prompt)
+        # command blocks; run the command after the next refresh.
+        console.write_command(value, "", prompt)
         self.call_after_refresh(self._execute_submitted, value)
 
     def _execute_submitted(self, value: str) -> None:
@@ -124,7 +124,7 @@ class CommandInputMixin(MixinBase):
 
     def _deliver_command_error(self, value: str, error: BaseException) -> None:
         logger.error(
-            "background_command_failed line=%r error=%r", mask_line(value), error, exc_info=error
+            "background_command_failed line=%r error=%r", mask_command(value), error, exc_info=error
         )
         self.query_one(ConsoleWidget).write_info(f"[red]{escape(str(error))}[/]")
 

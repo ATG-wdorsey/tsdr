@@ -1,12 +1,10 @@
 import logging
-import re
 import shlex
 from dataclasses import dataclass
 
-from tsdr.radio.decoders.p25.units import MASK, P25_WORDS, mask_command, redacted
+from tsdr.radio.decoders.p25.units import mask_command
 from tsdr.tui.commands._format import safe
 from tsdr.tui.commands.base import Command, Completion
-from tsdr.tui.markup import escape
 
 logger = logging.getLogger(__name__)
 
@@ -28,35 +26,6 @@ def register(name: str, command: Command) -> None:
     COMMANDS[name] = command
 
 
-def mask_line(line: str) -> str:
-    """A console line as it is logged or kept: `mask_command` with the commands there are (9.3, R80-1)."""
-    return mask_command(line, COMMANDS)
-
-
-def _redacted_reply(parts: list[str], reply: str) -> str:
-    """Under the switch (9.3; R80-1, R81-1): the words typed that may be a unit ID or an alias masked in the reply, as
-    typed and as the reply escapes them (Rich markup), an option's `=value` and a quoted alias's words included: every
-    word of a line naming no command, and a `p25` line's words that aren't the command's own. Other commands' replies as
-    they are (none takes a unit ID or an alias)."""
-    if not redacted() or not parts:
-        return reply
-    if parts[0] == "p25":
-        typed = parts[1:]
-    elif parts[0] not in COMMANDS:
-        typed = parts
-    else:
-        return reply
-    forms: set[str] = set()
-    for word in typed:
-        for piece in {word, *word.split("="), *word.split()}:
-            if piece and piece not in P25_WORDS:
-                forms.update((piece, escape(piece)))
-    if not forms:
-        return reply
-    alternatives = "|".join(map(re.escape, sorted(forms, key=len, reverse=True)))
-    return re.sub(rf"(?<!\w)(?:{alternatives})(?!\w)", MASK, reply)
-
-
 def execute(input_line: str) -> str:
     global last_command_output
 
@@ -64,7 +33,7 @@ def execute(input_line: str) -> str:
     if not input_line:
         return "Empty command. Type help for available commands."
 
-    logger.info("command line=%r", mask_line(input_line))
+    logger.info("command line=%r", mask_command(input_line))
 
     try:
         parts = shlex.split(input_line)
@@ -79,11 +48,9 @@ def execute(input_line: str) -> str:
 
     command = COMMANDS.get(command_name)
     if command is None:
-        return _redacted_reply(
-            parts, f"Unknown command: {safe(command_name)}. Type help for available commands."
-        )
+        return f"Unknown command: {safe(command_name)}. Type help for available commands."
 
-    result = _redacted_reply(parts, command.execute(argv))
+    result = command.execute(argv)
     last_command_output = result
     return result
 
