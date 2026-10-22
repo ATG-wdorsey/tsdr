@@ -6,8 +6,8 @@ writes (`tools/rr_page_to_csv`), or anyone by hand. Pure: the console applies th
   county, control_channels_mhz, voice_channels_mhz`; optional `system_name`; any other column is ignored (the helper
   writes spans and capture plans too).
 - **Values:** WACN (below 2^20) and system ID (below 2^12) in hex as RadioReference shows them; RFSS and site decimal,
-  0-255; the NAC hex, below 2^12; the channel lists MHz values separated by `;`, each 25 to 1,000 MHz with at most 6
-  decimals (kept in Hz).
+  0-255; the NAC hex, below 2^12; the channel lists MHz values separated by `;`, each 136 to 1,000 MHz (P25's bands)
+  with at most 6 decimals (kept in Hz).
 - **Required on every row:** WACN, system ID, RFSS, site, at least one control channel. **May be blank** (R84-2, the real
   data): the NAC (unknown), the name, the county, the voice channels, the system name. Names cut at 255 characters,
   control characters as spaces (as the talkgroup import's fields).
@@ -35,7 +35,9 @@ OPTIONAL = ("system_name",)
 _MHZ = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,6})?")
 _HEX = re.compile(r"[0-9A-Fa-f]{1,5}")
 _DEC = re.compile(r"[0-9]{1,3}")
-LOW_HZ, HIGH_HZ = 25_000_000, 1_000_000_000
+# P25's bands (the owner, 2026-10-22: as the Project 25 specifications have them): TIA-102.CAAB's transceivers operate
+# at 1 GHz or less; the lowest band P25 equipment uses is VHF's, from 136 MHz (no P25 low band equipment found)
+LOW_HZ, HIGH_HZ = 136_000_000, 1_000_000_000
 _SHOWN = 10  # refused lines named in the reply
 
 
@@ -83,7 +85,7 @@ def _channels(text: str, what: str) -> tuple[int, ...]:
         whole, _, frac = part.partition(".")
         hz = int(whole) * 1_000_000 + int((frac + "000000")[:6])
         if not LOW_HZ <= hz <= HIGH_HZ:
-            raise ValueError(f"{what} {part} MHz is outside 25-1,000 MHz")
+            raise ValueError(f"{what} {part} MHz is outside P25's 136-1,000 MHz")
         out.append(hz)
     return tuple(out)
 

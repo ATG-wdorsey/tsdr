@@ -703,6 +703,7 @@ def test_a_sites_csv_is_read_or_refused_whole():
         (b"BEE00,942,1,2,XYZ,a,b,154.2575,", "line 3: NAC 'XYZ'"),
         (b"BEE00,942,1,2,942,a,b,,154.2575", "line 3: no control channel"),
         (b"BEE00,942,1,2,942,a,b,2400.0,", "line 3: control channel 2400.0 MHz is outside"),
+        (b"BEE00,942,1,2,942,a,b,154.2575,46.5", "line 3: voice channel 46.5 MHz is outside P25's"),
         (b"BEE00,942,1,256,942,a,b,154.2575,", "line 3: site '256'"),
         (b"BEE00,942,1,1,942,a,b,154.2575,", "line 3: site 1-1 of BEE00-942 is on line 2 too"),
     ]:

@@ -174,7 +174,7 @@ _KEY = r"[0-9]{1,5},[0-9]{1,10},-?[0-9]{1,16}"
 _NAC = r"[0-9]{1,5},-?[0-9]{1,16}"
 _KEYS_FORM = re.compile(rf"(?:{_KEY}(?:;{_KEY})*)?")
 _NACS_FORM = re.compile(rf"(?:{_NAC}(?:;{_NAC})*)?")
-# a site's channels: "hz;hz;..." (DESIGN-M4c section 4: 25-1,000 MHz, so at most 10 digits)
+# a site's channels: "hz;hz;..." (the import's 136-1,000 MHz: at most 10 digits)
 _CHANNELS_FORM = re.compile(r"(?:[0-9]{1,10}(?:;[0-9]{1,10})*)?")
 
 
