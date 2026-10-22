@@ -9,7 +9,7 @@ from typing import cast
 from tsdr.core.sdr.engine import get_engine
 from tsdr.core.sdr.exceptions import SDRException
 from tsdr.core.sdr.pipeline.stages.demodulator_stage import DemodulatorStage
-from tsdr.radio.decoders.p25 import activity_log, rr_import, systems
+from tsdr.radio.decoders.p25 import activity_log, rr_import, sites_import, systems
 from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.radio.decoders.p25.decoder import P25Decoder, rate_text
 from tsdr.radio.decoders.p25.systems import NOT_UNITS_FROM, SystemState, is_unit
@@ -154,9 +154,16 @@ def _parse_system(text: str) -> tuple[int, int]:
 
 
 def _import(device_id: str, path: str, system_text: str | None, follow: str | None) -> str:
-    """A RadioReference talkgroup export into the system (DESIGN-M4b 7.1): its target captured before the file is
-    read, chunks of 1,000 rows, each one op; an import never deletes."""
+    """`p25 import <file>`: a sites CSV (DESIGN-M4c section 4) or a RadioReference talkgroup export, told apart by the
+    header. A talkgroup export goes into the system (DESIGN-M4b 7.1): its target captured before the file is read,
+    chunks of 1,000 rows, each one op; an import never deletes."""
     heard = _decoder(device_id)._system()  # P25 mode must be on (R49-5)
+    try:
+        raw = Path(path).expanduser().read_bytes()
+    except OSError as e:
+        raise SDRException(f"Can't read {path}: {e.strerror}") from None
+    if sites_import.is_sites(raw):
+        return _import_sites(path, raw, system_text, follow)
     if system_text is not None:
         system = _parse_system(system_text)
     elif heard is not None:
@@ -164,13 +171,9 @@ def _import(device_id: str, path: str, system_text: str | None, follow: str | No
     else:
         raise SDRException(f"No P25 system: {_NO_SYSTEM}, or name the system with --system")
     try:
-        raw = Path(path).expanduser().read_bytes()
-    except OSError as e:
-        raise SDRException(f"Can't read {path}: {e.strerror}") from None
-    try:
         parsed = rr_import.parse(raw)
     except rr_import.NotImportable as e:
-        raise SDRException(f"Can't import {path}: {e}") from None
+        raise SDRException(f"Can't import {path}: not a talkgroups or sites CSV ({e})") from None
     on = None if follow is None else _ON_OFF[follow]
     new = updated = 0
     held = False
@@ -200,6 +203,32 @@ def _import(device_id: str, path: str, system_text: str | None, follow: str | No
         parts.append(f"{len(parsed.repeated)} repeated, the last row kept ({groups})")
     where = f"WACN {system[0]:05X} SYS {system[1]:03X}"
     return success(f"Imported into {where}: " + "; ".join(parts)) + _notice()
+
+
+def _import_sites(path: str, raw: bytes, system_text: str | None, follow: str | None) -> str:
+    """A sites CSV (DESIGN-M4c sections 3-4): each system's sites replaced (S2), one op per system; nothing imported
+    when a row is refused."""
+    if system_text is not None or follow is not None:
+        raise SDRException("A sites CSV names its own systems: no --system or --follow")
+    try:
+        parsed = sites_import.parse(raw)
+    except sites_import.NotImportable as e:
+        raise SDRException(f"Can't import {path}: {e}") from None
+    lines = []
+    for key, given in parsed.items():
+        applied, counts = systems.user(
+            key, partial(SystemState.import_sites, sites=given.sites, name=given.name)
+        )
+        where = f"WACN {key[0]:05X} SYS {key[1]:03X}" + (
+            f" ({escape(given.name)})" if given.name else ""
+        )
+        if applied:
+            new, updated, removed = cast(tuple[int, int, int], counts)
+            done = f"{new} new, {updated} updated, {removed} removed"
+        else:
+            done = "P25 database loading: applied when it's loaded"
+        lines.append(f"Imported sites into {where}: {len(given.sites)} sites ({done})")
+    return success("\n".join(lines)) + _notice()
 
 
 def _db() -> str:
@@ -327,7 +356,9 @@ class P25Command(Command):
             "delete", help="delete <TG>...: forget the talkgroups (heard again, they start afresh)"
         )
         delete.add_argument("groups", nargs="+", type=int)
-        imp = sub.add_parser("import", help="import <file>: a RadioReference talkgroup CSV (names)")
+        imp = sub.add_parser(
+            "import", help="import <file>: a RadioReference talkgroup CSV (names), or a sites CSV"
+        )
         imp.add_argument("file")
         imp.add_argument("--system", help="the system, WACN-SYSID in hex (default: the one heard)")
         imp.add_argument(

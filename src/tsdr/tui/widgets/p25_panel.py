@@ -321,14 +321,14 @@ class P25PanelState:
 
     def nac_system(self) -> tuple[tuple[int, int] | None, str | None]:
         """The system the talkgroups view shows (3.1b): the current one, else the one known system whose control
-        channels used the channel's NAC; else None and why."""
+        channels used the channel's NAC (heard, or an imported site's: DESIGN-M4c S4); else None and why."""
         system = self.system
         if system is not None:
             return system, None
         snap = self.snapshot
         if snap is None or snap.nac is None:
             return None, "No P25 signal"
-        users = [s.key for s in systems.known() if snap.nac in s.nacs]
+        users = [s.key for s in systems.known() if s.uses_nac(snap.nac)]
         if len(users) == 1:
             return users[0], None
         if not users:

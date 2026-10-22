@@ -458,7 +458,15 @@ with `--system <WACN>-<SYSID>` (in hex, as RadioReference shows them). Its alpha
 yours comes first), and its modes hint at encryption until the talkgroup's own calls show it (`ENC (RR)`, `mix (RR)`).
 An import never removes a talkgroup; new ones follow the setting for newly heard ones, or `--follow on|off`.
 
-**Kept across sessions:** the systems and sites heard, every talkgroup's choice, names, what was learned of its
+**Sites from a CSV:** `p25 import <file>` also reads a sites CSV, told apart by its header: one row per site with the
+columns `wacn, sysid, rfss, site, nac, name, county, control_channels_mhz, voice_channels_mhz` and, if you like,
+`system_name` (WACN, system ID and NAC in hex as RadioReference shows them, RFSS and site in decimal, the channels in MHz
+separated by `;`; a blank NAC, name, county or voice list is fine; other columns are ignored). A file with a bad row is
+refused, naming its line, and nothing is imported. Importing a system's sites again replaces what its earlier import
+gave (a site no longer in the file loses it) and keeps what was heard. The imported sites' NACs name their system in the
+talkgroups view before its broadcasts do.
+
+**Kept across sessions:** the systems and sites heard and imported, every talkgroup's choice, names, what was learned of its
 encryption, the NACs it was heard on and when, every unit heard (with your watch and aliases), in `p25.sqlite3` in the
 configuration directory. Your changes are saved as
 you make them, what the decoder hears every minute and when you leave P25 or exit. A second tsdr running at the same

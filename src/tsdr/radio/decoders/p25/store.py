@@ -40,7 +40,8 @@ from tsdr.radio.decoders.p25.systems import Site, SystemState, Talkgroup, Unit, 
 logger = logging.getLogger(__name__)
 
 FILE = "p25.sqlite3"
-SCHEMA_VERSION = 2  # 2 (M4b3): the systems' priority and the units table
+SCHEMA_VERSION = 3  # 2 (M4b3): the systems' priority and the units table; 3 (M4c): the sites' imported fields and
+# the systems' names
 # rows per read statement (R49-1; 2,500 since round 58's fixes: a page of the widest rows parsed in one call held the
 # GIL about 60 ms)
 PAGE_ROWS = 2_500
@@ -76,6 +77,7 @@ CREATE TABLE systems (
     first_heard INTEGER NOT NULL, last_heard INTEGER NOT NULL,
     nacs TEXT NOT NULL,
     priority INTEGER,
+    name TEXT,
     PRIMARY KEY (wacn, sysid)
 );
 CREATE TABLE sites (
@@ -83,6 +85,8 @@ CREATE TABLE sites (
     site_sysid INTEGER NOT NULL, rfss INTEGER NOT NULL, site INTEGER NOT NULL,
     cc_hz INTEGER, adjacent INTEGER NOT NULL,
     first_heard INTEGER NOT NULL, last_heard INTEGER NOT NULL,
+    name TEXT, county TEXT, nac INTEGER,
+    control TEXT NOT NULL DEFAULT '', voice TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (wacn, sysid, site_sysid, rfss, site)
 );
 CREATE TABLE talkgroups (
@@ -99,11 +103,22 @@ CREATE TABLE talkgroups (
     + _UNITS
 )
 # An older file migrated forward (6.5): each version's step from the one before, one transaction after a backup
-_MIGRATIONS = {2: "ALTER TABLE systems ADD COLUMN priority INTEGER;" + _UNITS}
+_MIGRATIONS = {
+    2: "ALTER TABLE systems ADD COLUMN priority INTEGER;" + _UNITS,
+    3: "ALTER TABLE systems ADD COLUMN name TEXT;"
+    + "".join(
+        f"ALTER TABLE sites ADD COLUMN {c};"
+        for c in ("name TEXT", "county TEXT", "nac INTEGER", "control TEXT NOT NULL DEFAULT ''",
+                  "voice TEXT NOT NULL DEFAULT ''")
+    ),
+}  # fmt: skip
 _COLUMNS = {
-    "systems": ("wacn", "sysid", "follow_default", "follow_new", "first_heard", "last_heard", "nacs", "priority"),
+    "systems": (
+        "wacn", "sysid", "follow_default", "follow_new", "first_heard", "last_heard", "nacs", "priority", "name",
+    ),
     "sites": (
         "wacn", "sysid", "site_sysid", "rfss", "site", "cc_hz", "adjacent", "first_heard", "last_heard",
+        "name", "county", "nac", "control", "voice",
     ),
     "talkgroups": (
         "wacn", "sysid", "grp", "follow", "alias", "name", "description", "mode", "tag", "category",
@@ -123,18 +138,32 @@ _KEYS = {
 }  # the primary key: the leading columns
 # The columns' types as the load checks them (SQLite doesn't enforce a declared type: R58-2): every other column is an
 # integer, NOT NULL unless named here
-_TEXT = {"nacs", "alias", "name", "description", "mode", "tag", "category", "keys"}
+_TEXT = {
+    "nacs",
+    "alias",
+    "name",
+    "description",
+    "mode",
+    "tag",
+    "category",
+    "keys",
+    "county",
+    "control",
+    "voice",
+}
 _NULLABLE = {"cc_hz", "follow", "alias", "name", "description", "mode", "tag", "category", "priority", "first_seen",
-             "last_seen", "last_group", "last_aff_group", "last_rfss", "last_site"}  # fmt: skip
+             "last_seen", "last_group", "last_aff_group", "last_rfss", "last_site", "county", "nac"}  # fmt: skip
 
 
 def _columns(table: str, version: int) -> tuple[str, ...]:
-    """A table's columns in a file of schema `version`: version 1 (M4b2's) has no priority and no units table."""
-    if version < 2:
-        if table == "units":
-            return ()
-        if table == "systems":
-            return _COLUMNS[table][:-1]
+    """A table's columns in a file of schema `version`: version 1 (M4b2's) has no priority and no units table; version 2
+    (M4b3's) no system name and no site's imported fields."""
+    if table == "units" and version < 2:
+        return ()
+    if table == "systems" and version < 3:
+        return _COLUMNS[table][: -1 if version == 2 else -2]
+    if table == "sites" and version < 3:
+        return _COLUMNS[table][:9]
     return _COLUMNS[table]
 
 
@@ -145,6 +174,8 @@ _KEY = r"[0-9]{1,5},[0-9]{1,10},-?[0-9]{1,16}"
 _NAC = r"[0-9]{1,5},-?[0-9]{1,16}"
 _KEYS_FORM = re.compile(rf"(?:{_KEY}(?:;{_KEY})*)?")
 _NACS_FORM = re.compile(rf"(?:{_NAC}(?:;{_NAC})*)?")
+# a site's channels: "hz;hz;..." (DESIGN-M4c section 4: 25-1,000 MHz, so at most 10 digits)
+_CHANNELS_FORM = re.compile(r"(?:[0-9]{1,10}(?:;[0-9]{1,10})*)?")
 
 
 def _upsert(table: str) -> str:
@@ -164,6 +195,10 @@ _SQL = {t: _upsert(t) for t in _COLUMNS}
 _DELETE = "DELETE FROM talkgroups WHERE wacn = ? AND sysid = ? AND grp IN (SELECT value FROM json_each(?))"
 _DELETE_UNITS = (
     "DELETE FROM units WHERE wacn = ? AND sysid = ? AND unit IN (SELECT value FROM json_each(?))"
+)
+_DELETE_SITES = (
+    "DELETE FROM sites WHERE wacn = ? AND sysid = ? AND (site_sysid, rfss, site) IN "
+    "(SELECT value->>0, value->>1, value->>2 FROM json_each(?))"
 )
 _CLEAR_OVERRIDES = "UPDATE talkgroups SET follow = NULL WHERE wacn = ? AND sysid = ?"
 
@@ -220,6 +255,24 @@ def _talkgroup_values(key: tuple[int, int], r: Talkgroup) -> list:
     ]  # fmt: skip
 
 
+def _channels(hz: tuple[int, ...]) -> str:
+    return ";".join(map(str, hz))
+
+
+def _hz(text: str) -> tuple[int, ...]:
+    return tuple(int(f) for f in text.split(";")) if text else ()
+
+
+def _site_rows(key: tuple[int, int], sites) -> list[list]:
+    return [
+        [
+            *key, s.sysid, s.rfss, s.site, s.cc_hz, int(s.adjacent), ms(s.first_heard), ms(s.last_heard), s.name,
+            s.county, s.nac, _channels(s.control), _channels(s.voice),
+        ]
+        for s in sites
+    ]  # fmt: skip
+
+
 def _statements(w: Write) -> list[tuple[str, tuple]]:
     """A write as SQL statements, each one step."""
     if w.kind == "tg":
@@ -227,30 +280,25 @@ def _statements(w: Write) -> list[tuple[str, tuple]]:
         return [(_SQL["talkgroups"], (json.dumps(rows),))]
     if w.kind == "tg_delete":
         return [(_DELETE, (*w.key, json.dumps(list(w.rows))))]
-    if w.kind in ("system", "all"):
+    if w.kind in ("system", "all", "site_import"):
         s = w.rows[0]
         row = [
             *w.key, int(s.follow_default), int(s.follow_new), ms(s.first_heard), ms(s.last_heard), s.nacs, s.priority,
+            s.name,
         ]  # fmt: skip
         out: list[tuple[str, tuple]] = [(_SQL["systems"], (json.dumps([row]),))]
         if w.kind == "all":
             out.append((_CLEAR_OVERRIDES, w.key))
+        # a sites import: one transaction, the system's row, its sites, their deletes (R91-1)
+        if w.kind == "site_import":
+            _, sites, gone = w.rows
+            if sites:
+                out.append((_SQL["sites"], (json.dumps(_site_rows(w.key, sites)),)))
+            if gone:
+                out.append((_DELETE_SITES, (*w.key, json.dumps([list(k) for k in gone]))))
         return out
     if w.kind == "sites":
-        rows = [
-            [
-                *w.key,
-                s.sysid,
-                s.rfss,
-                s.site,
-                s.cc_hz,
-                int(s.adjacent),
-                ms(s.first_heard),
-                ms(s.last_heard),
-            ]
-            for s in w.rows
-        ]
-        return [(_SQL["sites"], (json.dumps(rows),))]
+        return [(_SQL["sites"], (json.dumps(_site_rows(w.key, w.rows)),))]
     if w.kind == "units":
         rows = [
             [
@@ -765,19 +813,35 @@ class P25Store:
             state.follow_default, state.follow_new = bool(r[2]), bool(r[3])
             state.first_heard, state.last_heard = r[4] / 1000, r[5] / 1000
             state.priority = r[7] if len(r) > 7 else None  # version 1: none
+            state.name = r[8] if len(r) > 8 else None  # versions 1-2: none
             for part in r[6].split(";"):
                 if part:
                     n, t = part.split(",")
                     state.nacs[int(n)] = int(t) / 1000
             tables[(r[0], r[1])] = state
         orphans: dict[str, int] = {}
-        for r in self._pages(db, "sites", _COLUMNS["sites"]):
-            owner = tables.get((r[0], r[1]))
-            if owner is None:
+        sites: dict[tuple[int, int], list[Site]] = {}
+        channels_ok = _CHANNELS_FORM.fullmatch
+        for r in self._pages(db, "sites", _columns("sites", version)):
+            if (r[0], r[1]) not in tables:
                 orphans["sites"] = orphans.get("sites", 0) + 1
                 continue
-            site = Site(r[2], r[3], r[4], r[5], bool(r[6]), r[7] / 1000, r[8] / 1000)
-            owner.sites[(r[2], r[3], r[4])] = site
+            heard = (r[2], r[3], r[4], r[5], bool(r[6]), r[7] / 1000, r[8] / 1000)
+            if len(r) == 9:  # versions 1-2: heard only
+                site = Site(*heard)
+            else:
+                if (
+                    not channels_ok(r[12])
+                    or not channels_ok(r[13])
+                    or not (r[11] is None or 0 <= r[11] < 1 << 12)
+                ):
+                    raise LoadError(
+                        f"damaged: {_where('sites', r[:5])} has NAC {r[11]!r}, channels {r[12][:40]!r} {r[13][:40]!r}"
+                    )
+                site = Site(*heard, r[9], r[10], r[11], _hz(r[12]), _hz(r[13]))
+            sites.setdefault((r[0], r[1]), []).append(site)
+        for system, rows in sites.items():
+            tables[system].loaded_sites(rows)
         has_key = systems._has_key
         for r in self._pages(db, "talkgroups", _COLUMNS["talkgroups"]):
             owner = tables.get((r[0], r[1]))

@@ -126,8 +126,10 @@ IMPORTED = ("name", "description", "mode", "tag", "category")
 
 
 class Site(NamedTuple):
-    """A site the system's control channel named: its own (RFSS_STS_BCST), or an adjacent one (ADJ_STS_BCST, with the
-    system ID it announced)."""
+    """A site: one row per key (system ID, RFSS, site) with two sources (DESIGN-M4c section 3). Heard: its control
+    channel named it, as its own (RFSS_STS_BCST) or an adjacent one (ADJ_STS_BCST, with the system ID it announced);
+    `first_heard` 0 when never heard. Imported: a sites CSV gave the rest (section 4); `control` empty when never
+    imported. An import never writes a heard field; hearing never writes an imported field (S1)."""
 
     sysid: int
     rfss: int
@@ -136,6 +138,29 @@ class Site(NamedTuple):
     adjacent: bool
     first_heard: float
     last_heard: float
+    name: str | None = None
+    county: str | None = None
+    nac: int | None = None  # None: blank in the CSV (unknown), or never imported
+    control: tuple[int, ...] = ()  # the control channels in Hz, in the page's order
+    voice: tuple[int, ...] = ()
+
+    @property
+    def heard(self) -> bool:
+        return self.first_heard != 0
+
+    @property
+    def imported(self) -> bool:
+        return bool(self.control)
+
+
+# A site's imported fields, as a sites CSV gives them (`sites_import.py`): (name, county, NAC, control Hz, voice Hz)
+SITE_IMPORTED = ("name", "county", "nac", "control", "voice")
+SiteImported = tuple[str | None, str | None, int | None, tuple[int, ...], tuple[int, ...]]
+
+
+def _imported(site: Site, values: SiteImported) -> Site:
+    name, county, nac, control, voice = values
+    return site._replace(name=name, county=county, nac=nac, control=control, voice=voice)
 
 
 # Unit IDs that aren't units (DESIGN-M4b 3.4): none (0), and the top of the 24-bit range, kept for the infrastructure's own
@@ -181,6 +206,8 @@ class Write(NamedTuple):
     - "system": the system's row (`rows`: one `SystemRow`);
     - "all": the system's row, and every talkgroup's override cleared (`all`/`none`: one UPDATE);
     - "sites": upserts of `rows` (Sites);
+    - "site_import": a sites import (DESIGN-M4c sections 3-4), one transaction: `rows` is (the system's `SystemRow`,
+      the sites written, the keys of the sites deleted) (R91-1);
     - "units": upserts of `rows` (Units); "unit_delete": the units `rows` (their IDs) deleted."""
 
     kind: str
@@ -196,6 +223,7 @@ class SystemRow(NamedTuple):
     last_heard: float
     nacs: str  # the NACs its control channels used: "nac,ms;..."
     priority: int | None = None  # the priority talkgroup (section 8)
+    name: str | None = None  # from a sites import (DESIGN-M4c section 3)
 
 
 def _nac_text(nacs: dict[int, float]) -> str:
@@ -217,6 +245,8 @@ class SystemState:
         self._rescans = 0
         self.nacs: dict[int, float] = {}  # the NACs its control channels used: NAC -> last heard
         self.sites: dict[tuple[int, int, int], Site] = {}  # (system ID, RFSS, site) -> its row
+        self.name: str | None = None  # from a sites import (DESIGN-M4c section 3)
+        self._site_nacs: frozenset[int] = frozenset()  # the imported sites' NACs (S4)
         self._by_nac: dict[int, set[int]] = {}  # NAC -> the talkgroups heard on it
         # what the decoder changed since the last flush
         self._dirty: set[int] = set()
@@ -332,7 +362,12 @@ class SystemState:
             self.last_heard,
             _nac_text(self.nacs),
             self.priority,
+            self.name,
         )
+
+    def uses_nac(self, nac: int) -> bool:
+        """Whether its control channels used `nac`: heard on them, or an imported site's (M4b 3.1b with DESIGN-M4c S4)."""
+        return nac in self.nacs or nac in self._site_nacs
 
     # --- the decoder's (pipeline thread) ---
 
@@ -442,13 +477,16 @@ class SystemState:
     def heard_site(
         self, sysid: int, rfss: int, site: int, cc_hz: int | None, adjacent: bool, now: float
     ) -> None:
-        """A site its control channel names: its own, or an adjacent one. Saved when it is new, or its channel or kind
-        changed, or every minute it stays heard (the last heard time)."""
+        """A site its control channel names: its own, or an adjacent one. Saved when it is new (or known only from an
+        import: its heard fields set, the imported ones kept: Table H rows 1-2), or its channel or kind changed, or
+        every minute it stays heard (the last heard time)."""
         key = (sysid, rfss, site)
         with self._lock:
             old = self.sites.get(key)
             if old is None:
                 new = Site(sysid, rfss, site, cc_hz, adjacent, now, now)
+            elif not old.heard:
+                new = old._replace(cc_hz=cc_hz, adjacent=adjacent, first_heard=now, last_heard=now)
             else:
                 new = old._replace(
                     cc_hz=cc_hz if cc_hz is not None else old.cc_hz,
@@ -510,7 +548,7 @@ class SystemState:
             self._dirty_system = False
             self.in_file = sink(Write("system", self.key, (self.system_row(),), False))
         queued = sink(write)
-        if write.kind in ("system", "all") and queued:
+        if write.kind in ("system", "all", "site_import") and queued:
             self.in_file = True
 
     def _put_rows(self, rows: Iterable[Talkgroup]) -> None:
@@ -695,7 +733,53 @@ class SystemState:
             self._put_rows(out)
             return new, len(out) - new
 
+    def import_sites(
+        self, sites: dict[tuple[int, int, int], SiteImported], name: str | None
+    ) -> tuple[int, int, int]:
+        """A sites import of this system (DESIGN-M4c sections 3-4, S1, S2; Table H rows 3-4): `sites` maps each site's
+        key to its imported fields (SITE_IMPORTED's order). Every imported field of the system's sites is replaced: a
+        site in the import gets the new values (a new row when it has none); one it lacks loses its imported fields,
+        and its row when nothing heard remains. The heard fields are never written; the system's name is replaced.
+        One op, queued under the lock, written in one transaction. (new, updated, removed)."""
+        with self._lock:
+            puts, gone = [], []
+            removed = 0
+            for key, old in list(self.sites.items()):
+                if key in sites or not old.imported:
+                    continue
+                removed += 1
+                if old.heard:
+                    self.sites[key] = _imported(old, (None, None, None, (), ()))
+                    puts.append(self.sites[key])
+                else:
+                    del self.sites[key]
+                    self._dirty_sites.discard(key)
+                    gone.append(key)
+            new = 0
+            for key, values in sites.items():
+                row = self.sites.get(key)
+                if row is None:
+                    new += 1
+                    row = Site(*key, None, False, 0.0, 0.0)
+                self.sites[key] = _imported(row, values)
+                puts.append(self.sites[key])
+            self.name = name
+            self._index_site_nacs()
+            # one write, so one transaction: a kill can't leave part of it in the file (the plan's envelope; R91-1)
+            self._op(
+                Write("site_import", self.key, (self.system_row(), tuple(puts), tuple(gone)), True)
+            )
+            return new, len(sites) - new, removed
+
+    def _index_site_nacs(self) -> None:
+        self._site_nacs = frozenset(s.nac for s in self.sites.values() if s.nac is not None)
+
     # --- the load (the store's thread, before the table is published) ---
+
+    def loaded_sites(self, sites: Iterable[Site]) -> None:
+        for s in sites:
+            self.sites[(s.sysid, s.rfss, s.site)] = s
+        self._index_site_nacs()
 
     def loaded_units(self, fields: list[list]) -> None:
         """A page of the load's units of this system, in unit order: an array for each of `Unit`'s fields."""

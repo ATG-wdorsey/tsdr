@@ -1,6 +1,7 @@
 """The P25 database (DESIGN-M4b section 6): what it saves comes back after a restart, every column of every table; a
 deleted talkgroup stays deleted; a file it can't read is left as it is; a second tsdr on the same file only reads it;
-the user's changes made while it loads are applied in order; the RadioReference import's parsing."""
+the user's changes made while it loads are applied in order; the RadioReference import's parsing; the sites CSV and a
+re-import's replacement (DESIGN-M4c sections 3-4); the migrations."""
 
 import errno
 import fcntl
@@ -11,7 +12,7 @@ import time
 
 import pytest
 
-from tsdr.radio.decoders.p25 import rr_import, systems
+from tsdr.radio.decoders.p25 import rr_import, sites_import, systems
 from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.radio.decoders.p25.systems import Talkgroup
 
@@ -63,6 +64,13 @@ def test_every_column_comes_back(tmp_path):
     st.unit_heard(0xFFFFFC, 1_760_000_007.5)
     systems.user(A, lambda s: s.set_watch(1000002, True))  # never heard: a row, never seen
     systems.user(A, lambda s: s.set_unit_alias(1000001, "Engine 5"))
+    # a sites import (DESIGN-M4c): site 1-4 heard and imported, 1-7 imported only with its NAC blank
+    given = sites_import.parse(
+        b"wacn,sysid,rfss,site,nac,name,county,control_channels_mhz,voice_channels_mhz,system_name\n"
+        b"BEE00,2A1,1,4,1A5,North,Allegheny,858.4875;859.0125,851.0125;852.55,Test County\n"
+        b"BEE00,2A1,1,7,,South,,154.2575,,\n"
+    )[A]
+    systems.user(A, lambda s: s.import_sites(given.sites, given.name))
     store.flush()
     store.run_pending()
     before = {r.group: r for r in st.rows()}
@@ -77,6 +85,13 @@ def test_every_column_comes_back(tmp_path):
     assert again is not None
     assert {r.group: r for r in again.rows()} == before
     assert again.sites == sites and again.nacs == nacs
+    assert again.name == "Test County"
+    assert again.sites[(0x2A1, 1, 4)][3:] == (
+        858_487_500, False, 1_760_000_005.5, 1_760_000_005.5, "North", "Allegheny", 0x1A5,
+        (858_487_500, 859_012_500), (851_012_500, 852_550_000),
+    )  # fmt: skip
+    south = again.sites[(0x2A1, 1, 7)]
+    assert not south.heard and south.imported and south.nac is None and south.voice == ()
     assert (again.follow_default, again.follow_new) == (True, False)
     row = again.get(1001)
     assert row.follow is False and row.alias == "Fire Dispatch" and row.flag_wrong and row.has_key
@@ -653,3 +668,131 @@ def test_the_priority_talkgroups_row_is_saved_with_the_priority(tmp_path):
     _open(tmp_path)
     again = systems.get(*A)
     assert again is not None and again.priority == 1001 and again.follows(1001)
+
+
+_SITES_HEADER = b"wacn,sysid,rfss,site,nac,name,county,control_channels_mhz,voice_channels_mhz"
+
+
+def test_a_sites_csv_is_read_or_refused_whole():
+    # DESIGN-M4c section 4: the header tells it from a talkgroup export; blank NAC, name, county and voice channels
+    # taken (the real PA-STARNet page has them); a bad row refuses the whole file, naming its line
+    text = (
+        _SITES_HEADER
+        + b",bands,system_name\n"
+        + (
+            b"BEE00,942,1,1,942,Garland,Warren,154.2575,152.0825;155.1375,VHF,PA-STARNet\n"
+            b"BEE00,942,1,130,,PSP Lehighton,,152.125,,VHF,\n"
+            b"BEE00,152,1,2,152,Westmoreland East,Westmoreland,858.4375,851.8625,800,ICORRS\n"
+        )
+    )
+    assert sites_import.is_sites(text) and not sites_import.is_sites(
+        b"Decimal,Hex,Alpha Tag\n1,1,A\n"
+    )
+    parsed = sites_import.parse(text)
+    pa, ic = parsed[(0xBEE00, 0x942)], parsed[(0xBEE00, 0x152)]
+    assert pa.name == "PA-STARNet" and ic.name == "ICORRS"
+    assert pa.sites[(0x942, 1, 1)] == (
+        "Garland",
+        "Warren",
+        0x942,
+        (154_257_500,),
+        (152_082_500, 155_137_500),
+    )
+    assert pa.sites[(0x942, 1, 130)] == ("PSP Lehighton", None, None, (152_125_000,), ())
+    for row, why in [
+        (b"BEE00,942,1,2,XYZ,a,b,154.2575,", "line 3: NAC 'XYZ'"),
+        (b"BEE00,942,1,2,942,a,b,,154.2575", "line 3: no control channel"),
+        (b"BEE00,942,1,2,942,a,b,2400.0,", "line 3: control channel 2400.0 MHz is outside"),
+        (b"BEE00,942,1,256,942,a,b,154.2575,", "line 3: site '256'"),
+        (b"BEE00,942,1,1,942,a,b,154.2575,", "line 3: site 1-1 of BEE00-942 is on line 2 too"),
+    ]:
+        with pytest.raises(sites_import.NotImportable, match=why):
+            sites_import.parse(_SITES_HEADER + b"\nBEE00,942,1,1,942,a,b,154.2575,\n" + row + b"\n")
+    # a sites CSV short of a column (its own columns there) is refused naming it (R91-4)
+    short = _SITES_HEADER.replace(b",county", b"") + b"\nBEE00,942,1,1,942,a,154.2575,\n"
+    assert sites_import.is_sites(short)
+    with pytest.raises(sites_import.NotImportable, match="no county column"):
+        sites_import.parse(short)
+    with pytest.raises(sites_import.NotImportable, match="named two ways"):
+        sites_import.parse(
+            _SITES_HEADER
+            + b",system_name\nBEE00,942,1,1,942,a,b,154.2575,,A\nBEE00,942,1,2,942,a,b,154.2575,,B\n"
+        )
+
+
+def test_a_reimport_replaces_the_imported_fields_and_keeps_the_heard(tmp_path):
+    # Table H: hearing never writes an imported field, an import never a heard one (S1); a re-import leaves none of
+    # the system's old imported fields (S2): a site it lacks loses them, and its row when nothing heard remains; an
+    # imported NAC names the system before any is heard (S4); all of it saved
+    store = _open(tmp_path)
+    st = systems.confirm(A, 1_760_000_000.0)
+
+    def imp(rows: bytes, name: bytes = b""):
+        given = sites_import.parse(
+            _SITES_HEADER + b",system_name\n" + rows.replace(b"\n", b"," + name + b"\n")
+        )
+        return systems.user(A, lambda s: s.import_sites(given[A].sites, given[A].name))[1]
+
+    assert imp(b"BEE00,2A1,1,1,1A5,One,,858.4875,\nBEE00,2A1,1,2,1A6,Two,,859.0125,\n", b"Sys") == (
+        2,
+        0,
+        0,
+    )
+    # one import, one transaction (the plan's envelope; R91-1): a kill can't leave part of it in the file
+    assert [[w.kind for w in item.writes] for item in store._pending] == [["site_import"]]
+    assert st.uses_nac(0x1A6) and not st.uses_nac(0x1A7) and st.name == "Sys"
+    st.heard_site(
+        0x2A1, 1, 2, 859_012_500, True, 1_760_000_001.0
+    )  # imported only: the heard fields set (Table H)
+    st.heard_site(0x2A1, 1, 3, 860_000_000, False, 1_760_000_002.0)
+    two = st.sites[(0x2A1, 1, 2)]
+    assert two.heard and two.adjacent and two.first_heard == 1_760_000_001.0 and two.name == "Two"
+    # the re-import: 1-1 gone (never heard), 1-2 loses its imported fields (heard), 1-3 gets them, 1-4 new
+    assert imp(b"BEE00,2A1,1,3,1A7,Three,,860.0,\nBEE00,2A1,1,4,,Four,,861.0,\n") == (1, 1, 2)
+    assert set(st.sites) == {(0x2A1, 1, 2), (0x2A1, 1, 3), (0x2A1, 1, 4)} and st.name is None
+    assert st.sites[(0x2A1, 1, 2)] == two._replace(name=None, nac=None, control=())
+    three = st.sites[(0x2A1, 1, 3)]
+    assert (
+        three[3:7] == (860_000_000, False, 1_760_000_002.0, 1_760_000_002.0)
+        and three.name == "Three"
+    )
+    assert not st.uses_nac(0x1A5) and not st.uses_nac(0x1A6) and st.uses_nac(0x1A7)
+    store.flush()
+    store.run_pending()
+    sites = dict(st.sites)
+    assert store.shutdown() == 0
+    _open(tmp_path)
+    again = systems.get(*A)
+    assert (
+        again is not None and again.sites == sites and again.name is None and again.uses_nac(0x1A7)
+    )
+
+
+def test_a_version_2_file_is_migrated_after_a_backup(tmp_path):
+    # M4c (DESIGN-M4c section 2): the sites' imported columns and the systems' name added in one transaction after a
+    # copy of the file as it was; its rows kept, a heard site's imported fields empty
+    path = tmp_path / p25store.FILE
+    db = sqlite3.connect(path, isolation_level=None)
+    db.executescript(
+        f"BEGIN;{_V1_SCHEMA}ALTER TABLE systems ADD COLUMN priority INTEGER;CREATE TABLE units (wacn INTEGER NOT NULL,"
+        " sysid INTEGER NOT NULL, unit INTEGER NOT NULL, first_seen INTEGER, last_seen INTEGER, transmissions INTEGER"
+        " NOT NULL, last_group INTEGER, last_aff_group INTEGER, last_rfss INTEGER, last_site INTEGER, alias TEXT,"
+        " watch INTEGER NOT NULL, PRIMARY KEY (wacn, sysid, unit));PRAGMA user_version=2;COMMIT;"
+    )
+    db.execute("INSERT INTO systems VALUES (?, ?, 1, 1, 1000, 2000, '421,2000', 1001)", A)
+    db.execute("INSERT INTO sites VALUES (?, ?, 673, 1, 4, 858487500, 0, 1000, 2000)", A)
+    db.close()
+    before = _rows(path)
+
+    store = _open(tmp_path)
+    assert store.state == "ready"
+    assert _rows(tmp_path / f"{p25store.FILE}.v2.bak") == before
+    after = _rows(path)
+    assert [r[:8] for r in after["systems"]] == before["systems"] and after["systems"][0][8] is None
+    assert after["sites"] == [(*before["sites"][0], None, None, None, "", "")]
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == p25store.SCHEMA_VERSION == 3
+    state = systems.get(*A)
+    assert state is not None and state.priority == 1001 and state.uses_nac(421)
+    site = state.sites[(673, 1, 4)]
+    assert site.heard and not site.imported and site.cc_hz == 858_487_500
