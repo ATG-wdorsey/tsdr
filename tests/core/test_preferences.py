@@ -93,6 +93,12 @@ def test_lo_offset_round_trips():
     assert config.lo_offset_hz == 30e3
 
 
+def test_max_sample_rate_round_trips():
+    # DESIGN-M4c 5.1: the highest rate `p25 fit` may set, per device, kept across sessions
+    config = _build_device_config(PersistedDevice(id="d", type="mock", max_sample_rate=16e6))
+    assert config is not None and config.max_sample_rate == 16e6
+
+
 def test_lo_offset_absent_defaults_to_auto():
     config = _build_device_config(PersistedDevice(id="d", type="mock", center_frequency=1e6))
     assert config is not None

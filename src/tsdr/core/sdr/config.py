@@ -84,6 +84,7 @@ class DeviceConfigChanges(TypedDict, total=False):
     tuning_mode: TuningMode
     lo_offset: LoOffset
     lo_offset_hz: float | None
+    max_sample_rate: float | None
     analog_filter: AnalogFilter
     analog_filter_hz: float | None
     analog_filter_fraction: float
@@ -147,6 +148,8 @@ class DeviceConfig:
     analog_filter_hz: float | None = None
     analog_filter_fraction: float = DEFAULT_ANALOG_FILTER_FRACTION
     sample_rate: float = 2.4e6  # Samples/sec
+    # The highest rate `p25 fit` may set on a device without a list of rates (DESIGN-M4c 5.1; None: not raised)
+    max_sample_rate: float | None = None
     rf_gain: float = 30.0  # dB
     auto_gain: bool = False  # Disable AGC for consistent gain control
     enable_agc: bool = False  # Client-side RF gain AGC
@@ -207,6 +210,8 @@ class DeviceConfig:
             raise ValueError(f"lo_offset must be one of {get_args(LoOffset)}, got {self.lo_offset}")
         if self.lo_offset_hz is not None and self.lo_offset_hz <= 0:
             raise ValueError(f"lo_offset_hz must be positive, got {self.lo_offset_hz}")
+        if self.max_sample_rate is not None and self.max_sample_rate <= 0:
+            raise ValueError(f"max_sample_rate must be positive, got {self.max_sample_rate}")
         if self.analog_filter not in get_args(AnalogFilter):
             raise ValueError(
                 f"analog_filter must be one of {get_args(AnalogFilter)}, got {self.analog_filter}"

@@ -28,7 +28,6 @@ what happened to it (the one outcome rule, `CallRecord.outcome`).
 import collections
 import logging
 import math
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any, cast
 
@@ -36,7 +35,7 @@ import numpy as np
 
 from tsdr.core.events.events import DecodedMessage
 from tsdr.core.sdr.datatypes import AudioBatch, DemodStatus
-from tsdr.radio.decoders.p25 import activity_log, fec, systems, tsbk, voice
+from tsdr.radio.decoders.p25 import activity_log, fec, placement, systems, tsbk, voice
 from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.radio.decoders.p25.calls import CallRecord, CallTracker, P25Call, ReportWindow
 from tsdr.radio.decoders.p25.demod import OFFSET_AMBIGUITY_HZ, P25SymbolDemod
@@ -132,17 +131,9 @@ _AGC_PEAK = 30000 / 32768
 # A call taken and stopped at once (learned, another call's voice) leaves the channel to the next candidate in the same
 # chunk, at most this many times.
 _TAKES_PER_CHUNK = 3
-# The usable share of the capture (the decimation's and the analog filter's edges stay out), and a
-# channel's half width.
-_CAPTURE_USABLE = 0.45
-_CHANNEL_HALF_HZ = 6_250.0
-# The capture center a fit chooses keeps the LO (the hardware's DC, its leakage and near-DC products) this far from every
-# channel of the site heard: 50 kHz from a channel's edge (the owner, 2026-10-20); it moves in raster half steps.
-_LO_CLEAR_HZ = 50_000.0 + _CHANNEL_HALF_HZ
-_LO_SEARCH_STEPS = 400  # up to 5 MHz either way
-# When the rate can't hold the site, the dial's channel is kept this much (of its frequency) further inside the usable
-# band than a channel's half width: the envelope's receiver error (review 56, L2).
-_DIAL_MARGIN_PPM = 2.5
+# The usable share of the capture and a channel's half width (placement.py: where a site's capture goes)
+_CAPTURE_USABLE = placement.CAPTURE_USABLE
+_CHANNEL_HALF_HZ = placement.CHANNEL_HALF_HZ
 _LOG_CALLS = 64
 
 
@@ -324,10 +315,7 @@ class P25Decoder(Demodulator):
         self._cc_channel: int | None = None  # the control channel's own, from its broadcasts
         # D6: a key one NET_STS_BCST named, not (yet) the system's: the next broadcast confirms it or forgets it
         self._candidate: tuple[int, int] | None = None
-        self._span: tuple[int, int] | None = (
-            None  # the site's channels granted: lowest, highest (Hz)
-        )
-        # every channel granted (Hz), for the LO's place in a fit
+        # every channel granted (Hz): the site's channels heard, for its placement (placement.py)
         self._heard_hz: frozenset[int] = frozenset()
         self._dirty = True
 
@@ -824,10 +812,7 @@ class P25Decoder(Demodulator):
         )
         if new:
             call.nac = self._nac
-        freq, slot = call.frequency_hz, call.slot
-        if freq is not None and slot is None:
-            low, high = self._span or (freq, freq)
-            self._span = (min(low, freq), max(high, freq))
+        freq = call.frequency_hz
         if freq is not None and freq not in self._heard_hz:
             # replaced whole: fits read it on the main thread
             self._heard_hz = self._heard_hz | {freq}
@@ -930,88 +915,44 @@ class P25Decoder(Demodulator):
         half = _CAPTURE_USABLE * self.sample_rate
         return (center - half, center + half)
 
-    def fit(self) -> tuple[int, int, float, float] | None:
-        """What `p25 fit` needs (any thread): the site's channels heard, lowest and highest, and the capture center and
-        least sample rate whose usable band holds them; None before the site is heard. The center is the raster half
-        step nearest the site's middle that keeps the LO _LO_CLEAR_HZ from every channel heard."""
-        span = self._site_span()
-        if span is None:
-            return None
-        low, high = span
+    def site_channels(self) -> tuple[int, frozenset[int]] | None:
+        """The site being decoded, for its placement (DESIGN-M4c section 5; any thread): (the dial, its channels: the
+        control channel, the channels granted, and the site's imported control and voice channels when it was
+        imported); None while the dial is unknown."""
         dial = self._dial()
-        if dial is not None:  # the dial's channel held too (it is the control channel's, normally)
-            low, high = min(low, dial), max(high, dial)
-        center = self._clear_lo((low + high) / 2, lambda c: True)
-        need = (max(center - low, high - center) + _CHANNEL_HALF_HZ) / _CAPTURE_USABLE
-        if dial is not None:
-            # the dial's channel the receiver's error further in, as `center_for` keeps it (R57-3)
-            margin = _DIAL_MARGIN_PPM * 1e-6 * dial
-            need = max(need, (abs(center - dial) + _CHANNEL_HALF_HZ + margin) / _CAPTURE_USABLE)
-        return low, high, center, need
-
-    def center_for(self, rate: float) -> tuple[int, int, float, float] | None:
-        """`c` while P25 runs (any thread): `fit()` with the center for the capture's rate as it is. When that rate can't
-        hold the site, the center comes as near the site's middle as keeps the dial's channel inside the usable band,
-        the LO clear of the channels heard as `fit()` keeps it; None before the site is heard or while the dial is
-        unknown."""
-        fit = self.fit()
-        dial = self._dial()
-        if fit is None or dial is None:
+        if dial is None:
             return None
-        low, high, _, need = fit
-        if rate >= need:
-            return fit
-        # the farthest the dial's channel may be from the capture's center, the receiver's error kept as a margin; the
-        # center as near the site's middle as that lets it
-        reach = _CAPTURE_USABLE * rate - _CHANNEL_HALF_HZ - _DIAL_MARGIN_PPM * 1e-6 * dial
-        target = min(max((low + high) / 2, dial - reach), dial + reach)
-        return low, high, self._clear_lo(target, lambda c: abs(c - dial) <= reach), need
-
-    @staticmethod
-    def holds(low: float, high: float, center: float, rate: float) -> bool:
-        """Whether a capture at `center` and `rate` holds the channels from `low` to `high` (as `_inside` judges them)."""
-        half = _CAPTURE_USABLE * rate - _CHANNEL_HALF_HZ
-        return center - half <= low and high <= center + half
-
-    def _clear_lo(self, target: float, allowed: Callable[[float], bool]) -> float:
-        """The capture's center for a fit: a raster half step (between two channels: the hardware's DC on none of
-        them), the one nearest `target` (ties: the lower) that `allowed` takes and that is _LO_CLEAR_HZ from every
-        channel of the site heard; when none within _LO_SEARCH_STEPS is that clear, the nearest one `allowed` takes
-        (review 56, R56-1: by the distance from the target itself, not from a half step rounded near it)."""
         channels = set(self._heard_hz)
-        cc, dial = self._cc_hz(), self._dial_hz
+        cc = self._cc_hz()
         if cc is not None:
             channels.add(cc)
-        if dial is not None:
-            channels.add(dial)
-        # the half steps in order of their distance from the target (ties: the lower), from the two around it
-        lower = math.floor((target - 6_250) / 12_500) * 12_500 + 6_250
-        upper = lower + 12_500
-        nearest = None
-        for _ in range(2 * _LO_SEARCH_STEPS + 2):
-            if target - lower <= upper - target:
-                c, lower = lower, lower - 12_500
-            else:
-                c, upper = upper, upper + 12_500
-            if not allowed(c):
-                continue
-            if all(abs(c - f) >= _LO_CLEAR_HZ for f in channels):
-                return float(c)
-            if nearest is None:
-                nearest = c
-        return float(
-            nearest
-            if nearest is not None
-            else math.floor((target - 6_250) / 12_500) * 12_500 + 6_250
-        )
+        state = self._state()
+        key = (self._site_sysid, self._rfss, self._site)
+        site = state.sites.get(key) if state is not None and None not in key else None  # type: ignore[arg-type]
+        if site is not None and site.imported:
+            channels.update(site.control)
+            channels.update(site.voice)
+        return dial, frozenset(channels)
 
-    def _site_span(self) -> tuple[int, int] | None:
-        cc = self._cc_hz()
-        span = self._span  # once: the pipeline thread may reset it meanwhile (review 56, L4)
-        if span is None:
-            return None if cc is None else (cc, cc)
-        low, high = span
-        return (low, high) if cc is None else (min(low, cc), max(high, cc))
+    def fit(self) -> tuple[int, int, float, float] | None:
+        """What the panel suggests for `p25 fit` (any thread): the dial's band's channels of the site, lowest and highest,
+        the one center and the least rate that hold them all (section 5.1's need, the LO rule as the device's: `zero_if`
+        set by the stage); None while the dial is unknown."""
+        site = self.site_channels()
+        if site is None:
+            return None
+        dial, channels = site
+        mine = [
+            f for f in channels | {dial} if placement.band_of(f) == placement.band_of(dial)
+        ] or [dial]
+        need, center = placement.need(dial, channels, self.zero_if)
+        return min(mine), max(mine), center, need
+
+    def center_for(self, rate: float, zero_if: bool) -> placement.Placed | None:
+        """`c` while P25 runs, and `p25 fit` at its rate (any thread): section 5's center for the site at `rate`; None
+        while the dial is unknown or no center holds its channel."""
+        site = self.site_channels()
+        return None if site is None else placement.center(site[0], site[1], rate, zero_if)
 
     def _inside(self, frequency_hz: int | None) -> bool | None:
         capture = self._capture()
@@ -1254,14 +1195,17 @@ class P25Decoder(Demodulator):
             else None
         )
         state = self._state()
-        capture, span = self._capture(), self._site_span()
-        fit = None
+        capture, fit = self._capture(), self.fit()
+        span = None if fit is None else (fit[0], fit[1])
         if (
-            capture is not None
-            and span is not None
-            and (span[0] - _CHANNEL_HALF_HZ < capture[0] or span[1] + _CHANNEL_HALF_HZ > capture[1])
+            capture is None
+            or span is None
+            or (
+                span[0] - _CHANNEL_HALF_HZ >= capture[0]
+                and span[1] + _CHANNEL_HALF_HZ <= capture[1]
+            )
         ):
-            fit = self.fit()
+            fit = None  # the panel suggests `p25 fit` only when the site's channels don't all fit
         return P25Snapshot(
             locked=0.0 <= now - self._last_message_time < 2.0,
             nac=self._nac,

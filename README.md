@@ -438,14 +438,18 @@ last talked on, its transmissions, and on the cursor row the talkgroup it last a
 The panel's first line says what the dial is on (control, voice or data channel, with the control channel's
 frequency); the call log shows each call's start time and outcome (the tags are explained in `?`); the active channels
 show each channel's SNR. Starting P25 selects free tuning, so the capture stays on the site while the dial is on its
-control channel. `c` then centers the capture on the site's channels heard, at the sample rate as it is, with the LO at
-least 50 kHz from every one of them where it can; when that rate can't hold them all, it keeps the control channel
-inside and says that channels at the site's edge stay outside (`p25 fit` also raises the rate).
+control channel. `c` then centers the capture on the site's channels (those heard, and its imported ones), at the sample
+rate as it is: tsdr never changes the rate on its own. It holds as many of the control channel's band's channels as the
+rate allows, the control channel always, with the LO at least 50 kHz from every one of them on a radio whose LO shows
+in its capture (the Pluto+, a HackRF, a LimeSDR), and names those left outside. `p25 fit` raises the rate when the site
+needs more, never lowers it: to the lowest of a radio's listed rates that holds the site (the Airspy: 2.5 or 10 MS/s),
+or else to the next whole MS/s, never past the radio's maximum, set once with `config --max-sample-rate 16M` (a radio
+without that setting isn't raised).
 
 In the console: `p25 follow <TG>... on|off`, `p25 follow all|none`, `p25 new on|off`, `p25 priority <TG>|none`,
 `p25 rescan <TG>... [--forget]`, `p25 alias <TG> <name>` (or `--clear`), `p25 delete <TG>...`, `p25 talkgroups`, `p25 db`,
 `p25 unit watch <ID>... on|off`, `p25 unit alias <ID> <name>` (or `--clear`), `p25 unit delete <ID>...`, `p25 units`,
-and `p25 fit`, which sets the capture's center and rate to hold the site's channels heard.
+and `p25 fit`, which raises the rate as the site needs and centers the capture on it.
 
 **The activity log:** `p25 log <file>` writes a CSV row for every call as it ends (its radio, start, duration, system,
 NAC, talkgroup and name, frequency, outcome, encryption, emergency, and the units heard talking); `p25 log off` stops

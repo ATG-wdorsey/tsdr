@@ -82,6 +82,9 @@ class Demodulator(ABC):
     CODEC_AUDIO: ClassVar[bool] = False
     # The device it runs on, set by its stage: a decoder's own outputs may name it (the P25 activity log's radio)
     radio: str = ""
+    # Whether that device's LO shows in its capture (`DeviceCapabilities.zero_if`), set by its stage: a decoder that
+    # places a capture keeps the LO off channels there (P25: DESIGN-M4c section 5)
+    zero_if: bool = False
     SIDEBAND: ClassVar[Literal["upper", "lower"] | None] = None
     FIXED_CHANNEL_BANDWIDTH: ClassVar[float | None] = None
     FIXED_SAMPLE_RATE: ClassVar[float | None] = None

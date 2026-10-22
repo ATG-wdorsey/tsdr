@@ -1,4 +1,3 @@
-import math
 import time
 from argparse import Namespace
 from collections.abc import Callable
@@ -9,7 +8,7 @@ from typing import cast
 from tsdr.core.sdr.engine import get_engine
 from tsdr.core.sdr.exceptions import SDRException
 from tsdr.core.sdr.pipeline.stages.demodulator_stage import DemodulatorStage
-from tsdr.radio.decoders.p25 import activity_log, rr_import, sites_import, systems
+from tsdr.radio.decoders.p25 import activity_log, placement, rr_import, sites_import, systems
 from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.radio.decoders.p25.decoder import P25Decoder, rate_text
 from tsdr.radio.decoders.p25.systems import NOT_UNITS_FROM, SystemState, is_unit
@@ -266,60 +265,91 @@ def _movable(device_id: str) -> float:
     return context.config.sample_rate
 
 
-def center_on_site(device_id: str) -> str:
-    """`c` while P25 runs (the owner, 2026-10-20): the capture centered on the site's channels heard at its rate as it
-    is, the control channel kept inside; `p25 fit` also raises the rate. The status line's text, or raise
-    SDRException."""
-    decoder = _decoder(device_id)
-    rate = _movable(device_id)
-    placed = decoder.center_for(rate)
-    if placed is None:
+def _site(device_id: str) -> tuple[int, frozenset[int]]:
+    """The site the device's P25 decoder decodes (its dial, its channels), or raise SDRException."""
+    site = _decoder(device_id).site_channels()
+    if site is None or not site[1]:
         raise SDRException(_NO_SITE)
-    low, high, center, need = placed
-    get_engine().update_device_config(device_id, center_frequency=center, tuning_mode="free")
-    site = f"{low / 1e6:.4f}-{high / 1e6:.4f}"
-    # every channel heard inside, whether the LO could be kept clear or not
-    if decoder.holds(low, high, center, rate):
-        return f"P25: capture centered on the site ({site}): {center / 1e6:.4f} MHz"
-    needs, capture = rate_text(need), f"{rate / 1e6:.1f}"
-    # two decimals rather than "needs 2.6, the capture is 2.6" (review 57, R57-2)
-    if needs == capture:
-        needs, capture = f"{math.ceil(round(need / 1e4, 6)) / 100:.2f}", f"{rate / 1e6:.2f}"
-    return (
-        f"P25: capture at {center / 1e6:.4f} MHz, the control channel inside; the site ({site}) needs "
-        f"{needs} MS/s, the capture is {capture}: channels at its edge stay outside (p25 fit)"
+    return site
+
+
+def _mhz(hz: float) -> str:
+    return f"{hz / 1e6:.4f}"
+
+
+def _placed_text(placed: placement.Placed, need: float, rate: float, why: str | None) -> str:
+    """Section 5's reply: the center, how many of the band's channels are held, those outside by frequency and why."""
+    total = len(placed.held) + len(placed.outside)
+    text = f"{_mhz(placed.center)} MHz, " + (
+        f"all {total} channels held"
+        if not placed.outside
+        else f"{len(placed.held)} of {total} channels held"
     )
+    if placed.outside:
+        text += f"; outside: {', '.join(map(_mhz, placed.outside))} (the site needs {rate_text(need)} MS/s, the "
+        text += f"capture is {rate_text(rate)}{'; ' + why if why else ''})"
+    if placed.other_band:
+        text += f"; another band: {', '.join(map(_mhz, placed.other_band))}"
+    return text
+
+
+def center_on_site(device_id: str) -> str:
+    """`c` while P25 runs (the owner, 2026-10-20; DESIGN-M4c section 5): the capture's center for the site at its rate
+    as it is (the rate is the user's: only `p25 fit` raises it), the control channel held. The status line's text, or
+    raise SDRException."""
+    dial, channels = _site(device_id)
+    rate = _movable(device_id)
+    engine = get_engine()
+    context = engine.get_device(device_id)
+    caps = context.device.capabilities
+    placed = placement.center(dial, channels, rate, caps.zero_if)
+    if placed is None:
+        raise SDRException(f"No center at {rate_text(rate)} MS/s holds the control channel")
+    engine.update_device_config(device_id, center_frequency=placed.center, tuning_mode="free")
+    why = None
+    if placed.outside:
+        # R88-5: `p25 fit` named only when a rate it may set holds more of them
+        need, _ = placement.need(dial, channels, caps.zero_if)
+        fit, short = placement.fit_rate(
+            need, rate, caps.sample_rates, context.config.max_sample_rate
+        )
+        wider = placement.center(dial, channels, fit, caps.zero_if) if fit > rate else None
+        if wider is not None and len(wider.held) > len(placed.held):
+            why = "p25 fit"
+        elif short == "no max_sample_rate":
+            why = "config --max-sample-rate lets p25 fit raise it"
+        else:
+            why = "the device's maximum"
+        return "P25: capture at " + _placed_text(placed, need, rate, why)
+    return "P25: capture centered on the site: " + _placed_text(placed, 0.0, rate, None)
 
 
 def _fit(device_id: str) -> str:
-    """The capture center and rate that hold the site's channels heard, the dial staying on its control channel: the
-    rate raised only when the current one can't. When no rate the device has can, the control channel is kept inside,
-    as `c` keeps it."""
-    decoder = _decoder(device_id)
-    fit = decoder.fit()
-    if fit is None:
-        raise SDRException(_NO_SITE)
-    need = fit[3]
+    """`p25 fit` (DESIGN-M4c section 5.1): the rate raised to the need's (never lowered; a listed rate, or a whole
+    MS/s up to `max_sample_rate`), then the center at it (section 5), the dial staying on the control channel."""
+    dial, channels = _site(device_id)
     rate = _movable(device_id)
     engine = get_engine()
-    caps = engine.get_device(device_id).device.capabilities
-    if rate < need:
-        if caps.sample_rates:
-            rates = sorted(caps.sample_rates)
-            rate = next((r for r in rates if r >= need), rates[-1])
-        else:
-            rate = math.ceil(need / 500_000) * 500_000.0
-    placed = decoder.center_for(rate)
-    if placed is None:
-        raise SDRException(_NO_SITE)
-    low, high, center, need = placed
-    engine.update_device_config(
-        device_id, sample_rate=rate, center_frequency=center, tuning_mode="free"
+    context = engine.get_device(device_id)
+    caps = context.device.capabilities
+    need, _ = placement.need(dial, channels, caps.zero_if)
+    new_rate, short = placement.fit_rate(
+        need, rate, caps.sample_rates, context.config.max_sample_rate
     )
-    held = "" if rate >= need else f" (it needs {rate_text(need)} MS/s: the edges stay out)"
+    placed = placement.center(dial, channels, new_rate, caps.zero_if)
+    if placed is None:
+        raise SDRException(f"No center at {rate_text(new_rate)} MS/s holds the control channel")
+    changes: dict = {"center_frequency": placed.center, "tuning_mode": "free"}
+    if new_rate != rate:
+        changes["sample_rate"] = new_rate
+    engine.update_device_config(device_id, **changes)
+    why = {
+        "no max_sample_rate": "not raised: set config --max-sample-rate for this device",
+        "max_sample_rate": "its max_sample_rate",
+        "the device's highest rate": "the device's highest rate",
+    }.get(short or "")
     return success(
-        f"Capture {center / 1e6:.4f} MHz, {rate / 1e6:.1f} MS/s: the site's channels heard, "
-        f"{low / 1e6:.4f}-{high / 1e6:.4f} MHz{held}"
+        f"Capture {_placed_text(placed, need, new_rate, why)}, {rate_text(new_rate)} MS/s"
     )
 
 

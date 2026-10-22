@@ -53,7 +53,7 @@ def _format_field(name: str, value: Any) -> str:
         return f"[dim]{{{len(value)} entries}}[/]"
     if name in ("tuned_frequency", "center_frequency") and isinstance(value, (int, float)):
         return freq_mhz(float(value), precision=3)
-    if name == "sample_rate" and isinstance(value, (int, float)):
+    if name in ("sample_rate", "max_sample_rate") and isinstance(value, (int, float)):
         return rate_sps(float(value))
     if name == "rf_gain" and isinstance(value, (int, float)):
         return db(float(value))
@@ -109,6 +109,11 @@ class SDRConfigCommand(Command):
             help="Center frequency with SI suffix (e.g. 100.1M, 430k)",
         )
         parser.add_argument("--sample-rate", help="Sample rate with SI suffix (e.g. 2.4M, 250k)")
+        parser.add_argument(
+            "--max-sample-rate",
+            help="The highest rate `p25 fit` may set on this device (e.g. 16M), or 'off'; for a device whose driver "
+            "takes a range of rates (one with a list of rates uses its highest)",
+        )
         parser.add_argument("--gain", "--rf-gain", type=float, help="RF gain in dB (disables AGC)")
         parser.add_argument("--agc", choices=["on", "off"], help="Client-side AGC")
         parser.add_argument("--hw-agc", choices=["on", "off"], help="Hardware AGC")
@@ -252,6 +257,10 @@ class SDRConfigCommand(Command):
             if not device.device.capabilities.bias_tee_supported:
                 return f"bias-T not supported by {device_id(did)}"
             changes["bias_tee"] = args.bias_t == "on"
+        if args.max_sample_rate is not None:
+            changes["max_sample_rate"] = (
+                None if args.max_sample_rate == "off" else float(parse_hz(args.max_sample_rate))
+            )
         if args.fft_size is not None:
             changes["fft_size"] = args.fft_size
         if args.span is not None:
@@ -309,6 +318,11 @@ class SDRConfigCommand(Command):
                 summary["frequency"] = freq_mhz(value, precision=2)
             elif key == "sample_rate":
                 summary["sample_rate"] = rate_sps(value)
+            elif key == "max_sample_rate":
+                summary["max-sample-rate"] = "[dim]off[/]" if value is None else rate_sps(value)
+                if value is not None and manager.get_device(did).device.capabilities.sample_rates:
+                    # a device with a list of rates: `p25 fit` uses its highest (R88-6)
+                    summary["max-sample-rate"] += " [dim](not used: the device lists its rates)[/]"
             elif key == "rf_gain":
                 summary["gain"] = db(value)
             elif key == "auto_gain":

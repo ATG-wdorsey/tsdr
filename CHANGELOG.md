@@ -29,6 +29,9 @@ Work on the trunk since 0.5.0, for the next release.
     system's name), kept across sessions beside the sites heard; an imported site's NAC names its system in the
     talkgroups view before the system's broadcasts do. A database from the version before is updated in place, after
     a copy (`p25.sqlite3.v2.bak`).
+  - placement: `c` and `p25 fit` hold as many of the site's channels as the rate allows (its imported ones too), the LO
+    kept clear of them on radios whose LO shows; `p25 fit` raises the rate to the lowest listed rate that holds the
+    site, or to the next whole MS/s up to the radio's maximum (`config --max-sample-rate`), never lowering it.
 
 ### Fixed
 

@@ -42,6 +42,7 @@ class PersistedDevice(BaseModel):
     analog_filter_fraction: float | None = None
     center_frequency: float | None = None
     sample_rate: float | None = None
+    max_sample_rate: float | None = None
     rf_gain: float | None = None
     buffer_samples: int | None = None
     target_fps: float | None = None
