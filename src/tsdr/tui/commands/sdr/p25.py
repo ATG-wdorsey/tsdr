@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import cast
 
 from tsdr.core import clock_sync
+from tsdr.core.sdr.device_context import SDRDeviceContext
 from tsdr.core.sdr.engine import get_engine
 from tsdr.core.sdr.exceptions import SDRException
 from tsdr.core.sdr.pipeline.stages.demodulator_stage import DemodulatorStage
@@ -20,20 +21,45 @@ from tsdr.tui.commands._format import success
 from tsdr.tui.commands.base import Command, CommandParser, Completion
 from tsdr.tui.commands.sdr._utils import device_id_completions, get_focused_device_id
 from tsdr.tui.markup import escape
-from tsdr.tui.widgets.p25_panel import ago
+from tsdr.tui.widgets.p25_panel import ago, counts_text, key_text, shown
 
 _ON_OFF = {"on": True, "off": False}
 ALIAS_MAX = 64
 
 
-def _decoder(device_id: str) -> P25Decoder:
-    """The device's P25 decoder, or raise SDRException."""
-    context = get_engine().get_device(device_id)
+def decoder_of(context: SDRDeviceContext) -> P25Decoder | None:
+    """The device's P25 decoder, or None."""
     for pipeline in context.pipelines.values():
         for stage in pipeline.stages:
             if isinstance(stage, DemodulatorStage) and isinstance(stage.demodulator, P25Decoder):
                 return stage.demodulator
-    raise SDRException("P25 isn't on this device: D 5 first")
+    return None
+
+
+def _decoder(device_id: str) -> P25Decoder:
+    """The device's P25 decoder, or raise SDRException."""
+    decoder = decoder_of(get_engine().get_device(device_id))
+    if decoder is None:
+        raise SDRException("P25 isn't on this device: D 5 first")
+    return decoder
+
+
+def decoding(
+    decoder: P25Decoder,
+) -> tuple[
+    tuple[int, int] | None,
+    tuple[int, int, int] | None,
+    tuple[int, frozenset[int], frozenset[int]] | None,
+]:
+    """What the decoder decodes now, as choosing a site and the systems view's "would hold" both read it (R102-1): (its
+    system, its site's key (system ID, RFSS, site), `site_channels()`)."""
+    sysid, rfss, number = decoder._site_sysid, decoder._rfss, decoder._site
+    site = (
+        (sysid, rfss, number)
+        if sysid is not None and rfss is not None and number is not None
+        else None
+    )
+    return decoder._system(), site, decoder.site_channels()
 
 
 _NO_SYSTEM = "tune to a P25 control channel first (its broadcasts name the system)"
@@ -401,20 +427,15 @@ def _fit(device_id: str) -> str:
 
 
 _KEY_FORM = re.compile(r"[0-9A-Fa-f]{1,5}-[0-9A-Fa-f]{1,3}")
-_RECENT_S = (
-    24 * 3600.0
-)  # a control channel heard within a day is the site's (the owner, 2026-10-22)
 
 
-def _key_text(key: tuple[int, int]) -> str:
-    return f"{key[0]:05X}-{key[1]:03X}"
+_key_text = key_text
 
 
 def _shown(state: SystemState) -> str:
-    """A system as the user knows it: its name and key (DESIGN-M4c 12.11), the key alone without a name. Plain text:
-    escaped where a reply is markup (an error's text is escaped where it is shown)."""
-    key = _key_text(state.key)
-    return f"{state.name} {key}" if state.name else key
+    """A system as the user knows it (DESIGN-M4c 12.11, the panel's `shown`). Plain text: escaped where a reply is
+    markup (an error's text is escaped where it is shown)."""
+    return shown(state.key, state.name)
 
 
 def _find_system(text: str) -> SystemState:
@@ -446,9 +467,8 @@ def _find_system(text: str) -> SystemState:
 
 def _find_site(state: SystemState, text: str) -> Site:
     """A site of the system as `RFSS-site`, or its site number when its sites have one RFSS (section 6)."""
-    rows = sorted(
-        state.sites.values(), key=lambda r: (r.sysid != state.key[1], r.sysid, r.rfss, r.site)
-    )
+    # the system's own system ID before an adjacent site's announced with another; a copy under its lock
+    rows = sorted(state.site_list(), key=lambda r: r.sysid != state.key[1])
     if re.fullmatch(r"\d{1,3}-\d{1,3}", text):
         rfss, number = map(int, text.split("-"))
         hits = [r for r in rows if (r.rfss, r.site) == (rfss, number)]
@@ -484,7 +504,7 @@ def _sites(device_id: str, system_text: str | None) -> str:
         state = systems.get(*key)
         if state is None:
             raise SDRException(f"No sites known for {_key_text(key)}")
-    rows = sorted(state.sites.values(), key=lambda r: (r.sysid, r.rfss, r.site))
+    rows = state.site_list()  # by key, a copy under its lock
     if not rows:
         return f"{escape(_shown(state))}: no sites known"
     lines = [f"{escape(_shown(state))}: {len(rows)} site{'s' if len(rows) != 1 else ''}"]
@@ -512,36 +532,37 @@ def _sites(device_id: str, system_text: str | None) -> str:
 
 
 def _choose_site(device_id: str, system_text: str, site_text: str) -> str:
-    """`p25 site <system> <site>` (DESIGN-M4c section 6, Table I, S7): the dial to the site's control channel (the one
-    heard within 24 hours, else the first imported, else the one heard longer ago: 12.13a), the capture's center by section 5 at the rate as it is, free
-    tuning: one reconfiguration. The decoder then meets a retune as in M4a."""
-    decoder = _decoder(device_id)
-    rate = _movable(device_id)
+    """`p25 site <system> <site>`: the system and site named by text, then `choose_site`."""
+    _decoder(device_id)
+    _movable(device_id)  # a capture that can't move is refused before the names are looked up
     state = _find_system(system_text)
     site = _find_site(state, site_text)
-    now = clock_sync.now_utc_seconds()
-    heard = site.cc_hz if site.heard else None
-    if heard is not None and now - site.last_heard <= _RECENT_S:
-        dial = heard
-    elif site.control:
-        dial = site.control[0]
-    elif heard is not None:
-        dial = heard  # heard long ago, nothing imported: still the channel known (12.13a)
-    else:
+    return choose_site(device_id, state.key, (site.sysid, site.rfss, site.site))
+
+
+def choose_site(device_id: str, system: tuple[int, int], key: tuple[int, int, int]) -> str:
+    """Choosing a site (DESIGN-M4c section 6, Table I, S7), from `p25 site` and the systems view's Enter: the dial to
+    its control channel (12.13a: `Site.control_channel`), the capture's center by section 5 at the rate as it is, free
+    tuning: one reconfiguration. The decoder then meets a retune as in M4a. The status line's text, or raise
+    SDRException."""
+    decoder = _decoder(device_id)
+    rate = _movable(device_id)
+    if not systems.ready():
+        raise SDRException(_LOADING)
+    state = systems.get(*system)
+    if state is None:
+        raise SDRException(f"No system {_key_text(system)} known")
+    site = state.sites.get(key)
+    if site is None:
+        raise SDRException(f"No site {key[1]}-{key[2]} in {_shown(state)}")
+    decoded_system, decoded_site, current = decoding(decoder)
+    decoded = current if decoded_system == system and decoded_site == key else None
+    plan = site.plan(clock_sync.now_utc_seconds(), decoded)
+    if plan is None:
         raise SDRException(
             f"Site {_site_text(site)} of {_shown(state)} has no control channel known"
         )
-    channels = {*site.control, *site.voice, *([site.cc_hz] if site.cc_hz is not None else [])}
-    avoid: frozenset[int] = frozenset()
-    current = decoder.site_channels()
-    here = (decoder._site_sysid, decoder._rfss, decoder._site)
-    if (
-        current is not None
-        and decoder._system() == state.key
-        and here == (site.sysid, site.rfss, site.site)
-    ):
-        channels |= current[1]  # the site being decoded: its channels heard too
-        avoid = current[2]
+    dial, channels, avoid = plan
     engine = get_engine()
     context = engine.get_device(device_id)
     caps = context.device.capabilities
@@ -578,7 +599,7 @@ def _delete_system(device_id: str, system_text: str, yes: bool) -> str:
     _decoder(device_id)
     state = _find_system(system_text)
     shown, key = escape(_shown(state)), state.key
-    what = _counts(len(state.sites), len(state), state.unit_count())
+    what = counts_text(len(state.sites), len(state), state.unit_count())
     if not yes:
         again = escape(
             f"p25 system delete {_key_text(key)} --yes"
@@ -591,13 +612,6 @@ def _delete_system(device_id: str, system_text: str, yes: bool) -> str:
     ):  # not after `_find_system`'s check: the load comes once, when P25 starts
         raise SDRException(_LOADING) from None
     return success(f"Deleted {shown}: {what}") + _notice()
-
-
-def _counts(sites: int, talkgroups: int, units: int) -> str:
-    return ", ".join(
-        f"{n} {word}{'s' if n != 1 else ''}"
-        for n, word in ((sites, "site"), (talkgroups, "talkgroup"), (units, "unit"))
-    )
 
 
 class P25Command(Command):

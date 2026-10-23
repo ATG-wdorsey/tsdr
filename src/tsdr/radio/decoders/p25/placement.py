@@ -49,7 +49,10 @@ MS = 1_000_000
 
 def band_of(hz: float) -> str | None:
     """The P25 band `hz` is in, by name; None for none of them."""
-    return next((name for name, low, high in BANDS if low <= hz < high), None)
+    for name, low, high in BANDS:
+        if low <= hz < high:
+            return name
+    return None
 
 
 def _reach(rate: float, hz: float, dial: float) -> float:
@@ -124,6 +127,45 @@ def center(
     return Placed(
         float(c), tuple(held), tuple(f for f in mine if f not in held), tuple(others), clear
     )
+
+
+def held_most(
+    dial: int, channels: Iterable[int], rate: float, zero_if: bool
+) -> tuple[int, int] | None:
+    """(how many of the band's channels `center` holds at `rate`, how many the band has); None when no point of the
+    grid holds the dial's channel. Section 5's first key only, so it needs no search of the grid: each channel is held
+    by a run of its points (the dial's by all of them), and the count is the most runs that overlap (the systems view
+    reads it for every site shown)."""
+    band = band_of(dial)
+    if band is None:
+        mine = [dial]
+    else:  # `_split`'s band channels, without the others (the bands don't overlap)
+        low, high = next((lo, hi) for name, lo, hi in BANDS if name == band)
+        mine = sorted({f for f in channels if low <= f < high} | {dial})
+    reach = _reach(rate, dial, dial)
+    if reach < 0:
+        return None
+    grid = _grid(dial - reach, dial + reach, zero_if)
+    if not grid:
+        return None
+    start, step, last = grid.start, grid.step, len(grid) - 1
+    # the points c with |c - f| <= reach, c - f a whole number of Hz: within floor(reach) of f (the dial's own reach
+    # the receiver's error shorter)
+    r_dial, r_other = math.floor(reach), math.floor(_reach(rate, dial + 1, dial))
+    edges: list[tuple[int, int]] = []
+    for f in mine:
+        r = r_dial if f == dial else r_other
+        first = max(0, -((start - (f - r)) // step))  # ceil((f - r - start) / step)
+        end = min(last, (f + r - start) // step)
+        if first <= end:
+            edges += ((first, 1), (end + 1, -1))
+    edges.sort()
+    most = held = 0
+    for _, d in edges:
+        held += d
+        if held > most:
+            most = held
+    return most, len(mine)
 
 
 def _need_center(mine: Sequence[int], every: Sequence[int], zero_if: bool) -> float:

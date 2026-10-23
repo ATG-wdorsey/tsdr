@@ -95,6 +95,7 @@ class Action(StrEnum):
     CONSOLE_SEARCH = "console.search"
     CONSOLE_CLEAR = "console.clear"
     P25_LEAVE = "p25.leave"
+    P25_BACK = "p25.back"
     P25_UP = "p25.up"
     P25_DOWN = "p25.down"
     P25_PAGE_UP = "p25.page-up"
@@ -104,6 +105,7 @@ class Action(StrEnum):
     P25_VIEW_PREV = "p25.view-prev"
     P25_VIEW_NEXT = "p25.view-next"
     P25_FOLLOW = "p25.follow"
+    P25_ENTER = "p25.enter"
     P25_FOLLOW_ALL = "p25.follow-all"
     P25_FOLLOW_NONE = "p25.follow-none"
     P25_FOLLOW_NEW = "p25.follow-new"
@@ -337,7 +339,12 @@ BINDINGS: tuple[Binding, ...] = (
     *_section(
         Context.P25_PANEL,
         P25_FOCUSED,
-        (Action.P25_LEAVE, ("tab", "escape"), "Give the keys back to the spectrum"),
+        (Action.P25_LEAVE, ("tab",), "Give the keys back to the spectrum"),
+        (
+            Action.P25_BACK,
+            ("escape",),
+            "The systems view: back from a system's sites; elsewhere give the keys back",
+        ),
         (Action.P25_UP, ("up", "k"), "Cursor up a row"),
         (Action.P25_DOWN, ("down", "j"), "Cursor down a row"),
         (Action.P25_PAGE_UP, ("pageup",), "Cursor up a page"),
@@ -347,13 +354,18 @@ BINDINGS: tuple[Binding, ...] = (
         (
             Action.P25_VIEW_PREV,
             ("left",),
-            "Previous view: active channels, talkgroups, call log, units",
+            "Previous view: active channels, talkgroups, call log, units, systems",
         ),
         (Action.P25_VIEW_NEXT, ("right",), "Next view"),
         (
             Action.P25_FOLLOW,
-            ("space", "enter"),
+            ("space",),
             "Follow the cursor row's talkgroup, or stop; the units view: watch the unit",
+        ),
+        (
+            Action.P25_ENTER,
+            ("enter",),
+            "As space; the systems view: open the system, or choose the site (the radio tunes to it)",
         ),
         (Action.P25_FOLLOW_ALL, ("a",), "Follow every talkgroup heard (y to confirm)"),
         (Action.P25_FOLLOW_NONE, ("n",), "Follow none (y to confirm)"),
@@ -371,7 +383,11 @@ BINDINGS: tuple[Binding, ...] = (
         (Action.P25_SORT, ("s",), "Sort the talkgroups by number or by last heard"),
         (Action.P25_SCOPE, ("t",), "Talkgroups: this NAC's, or the whole system's"),
         (Action.P25_ALIAS, ("r",), "Name the talkgroup or unit: an alias (empty: none)"),
-        (Action.P25_DELETE, ("delete",), "Delete the talkgroup or unit: forget it (y to confirm)"),
+        (
+            Action.P25_DELETE,
+            ("delete",),
+            "Delete the talkgroup, unit, site or system: forget it (y to confirm)",
+        ),
     ),
 )
 

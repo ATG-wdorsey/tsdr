@@ -21,6 +21,7 @@ from tsdr.radio.decoders.p25.units import format_alias
 from tsdr.radio.dsp.rnnoise import rnnoise_available
 from tsdr.tui._mixin_base import MixinBase
 from tsdr.tui.commands._format import freq_mhz, safe
+from tsdr.tui.commands.sdr.p25 import choose_site
 from tsdr.tui.console import ConsoleWidget, TerminalInput
 from tsdr.tui.inline_edit import InlineEditor
 from tsdr.tui.keybindings import (
@@ -58,7 +59,7 @@ P25_PANEL_HINT = (
     "P25 panel: ↑↓ rows  ←→ views  space follow/watch  a/n all/none  N new  e rescan  p priority  t NAC/all  r name"
     "  Del delete"
     "  Tab back"
-)
+)  # the systems view's: `p25_panel.SYSTEMS_HINT`
 
 
 def _blocked_while_paused(action: Action | None, key: str) -> bool:
@@ -162,14 +163,14 @@ class KeyboardMixin(MixinBase):
                 else:
                     try:
                         if not self._run_key_family(event.key):
-                            self.show_status(P25_PANEL_HINT)
+                            self.show_status(self._p25_hint())
                     except SDRException as e:  # as on the global path: the user's to see
                         self._show_error(safe(str(e)))  # escaped as on the console path (R58-3)
                 event.prevent_default()
                 event.stop()
                 return
             else:
-                self.show_status(P25_PANEL_HINT)
+                self.show_status(self._p25_hint())
                 event.prevent_default()
                 event.stop()
                 return
@@ -357,6 +358,15 @@ class KeyboardMixin(MixinBase):
             case Action.P25_LEAVE:
                 get_ui_store().update(panel_focus=None)
                 self.show_status("Keys back to the spectrum")
+            case Action.P25_BACK:
+                widget = self._p25_widget()
+                message = widget.state.back() if widget is not None else None
+                if widget is not None and message is not None:
+                    widget.refresh()
+                    self.show_status(message)
+                else:  # not in a system's sites: Esc gives the keys back, as Tab
+                    get_ui_store().update(panel_focus=None)
+                    self.show_status("Keys back to the spectrum")
             case (
                 Action.P25_UP
                 | Action.P25_DOWN
@@ -367,6 +377,7 @@ class KeyboardMixin(MixinBase):
                 | Action.P25_VIEW_PREV
                 | Action.P25_VIEW_NEXT
                 | Action.P25_FOLLOW
+                | Action.P25_ENTER
                 | Action.P25_FOLLOW_ALL
                 | Action.P25_FOLLOW_NONE
                 | Action.P25_FOLLOW_NEW
@@ -395,6 +406,12 @@ class KeyboardMixin(MixinBase):
             widget.refresh()
             self.show_status("P25: cancelled")
 
+    def _p25_hint(self) -> str:
+        """The panel's keys for the status line: the systems view's own there (DESIGN-M4c 12.16b)."""
+        widget = self._p25_widget()
+        hint = widget.state.hint() if widget is not None else None
+        return hint or P25_PANEL_HINT
+
     def _p25_widget(self) -> P25Widget | None:
         widget = self._reconciler.get("panel:demod:p25")
         return widget if isinstance(widget, P25Widget) else None
@@ -408,7 +425,7 @@ class KeyboardMixin(MixinBase):
             return
         widget.state.anchor()  # D4: the cursor on the row shown
         get_ui_store().update(panel_focus="p25")
-        self.show_status(P25_PANEL_HINT)
+        self.show_status(self._p25_hint())
 
     def on_click(self, event: events.Click) -> None:
         """Any click cancels the P25 panel's pending confirmation (a click is a key other than y), and otherwise acts
@@ -446,7 +463,7 @@ class KeyboardMixin(MixinBase):
         widget.refresh()
         if get_ui_store().model.panel_focus != "p25":
             get_ui_store().update(panel_focus="p25")
-            self.show_status(P25_PANEL_HINT)
+            self.show_status(self._p25_hint())
 
     _P25_KEYS = {
         Action.P25_UP: "up",
@@ -458,6 +475,7 @@ class KeyboardMixin(MixinBase):
         Action.P25_VIEW_PREV: "left",
         Action.P25_VIEW_NEXT: "right",
         Action.P25_FOLLOW: "space",
+        Action.P25_ENTER: "enter",
         Action.P25_FOLLOW_ALL: "a",
         Action.P25_FOLLOW_NONE: "n",
         Action.P25_FOLLOW_NEW: "N",
@@ -475,6 +493,17 @@ class KeyboardMixin(MixinBase):
             get_ui_store().update(panel_focus=None)
             return
         message = widget.state.key(self._P25_KEYS[action])
+        if widget.state.choose is not None:
+            # Enter on a site of the systems view: chosen on the panel's device, the focused one (section 6)
+            system, site = widget.state.choose
+            widget.state.choose = None
+            device = get_engine().get_focused_device()
+            try:
+                if device is None:
+                    raise SDRException("No device")
+                message = choose_site(device.device_id, system, site)
+            except SDRException as e:
+                self._show_error(safe(str(e)))
         if widget.state.pending is not None:
             self._stop_p25_timer()
             self._pending_p25_timer = self.set_timer(CHORD_TIMEOUT_S, self._cancel_p25_pending)

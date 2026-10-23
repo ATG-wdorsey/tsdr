@@ -21,15 +21,25 @@ from typing import Any, overload
 from rich.cells import cell_len
 from rich.text import Text
 
-from tsdr.radio.decoders.p25 import activity_log, systems, voice
+from tsdr.radio.decoders.p25 import activity_log, placement, systems, voice
 from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.radio.decoders.p25.decoder import P25Channel, P25LogEntry, P25Snapshot, rate_text
 from tsdr.radio.decoders.p25.units import format_alias, format_unit
 from tsdr.tui.markup import escape
 
-VIEWS = ("channels", "talkgroups", "log", "units")
-TITLES = {"channels": "CHANNELS", "talkgroups": "TALKGROUPS", "log": "CALL LOG", "units": "UNITS"}
+VIEWS = ("channels", "talkgroups", "log", "units", "systems")
+TITLES = {
+    "channels": "CHANNELS",
+    "talkgroups": "TALKGROUPS",
+    "log": "CALL LOG",
+    "units": "UNITS",
+    "systems": "SYSTEMS",
+}
+# The systems view's keys (DESIGN-M4c section 7): any other key there says them and does nothing else (12.16b)
+SYSTEMS_HINT = "P25 systems: ↑↓ rows  Enter open/choose  Del delete  Esc back  ←→ views  Tab leave"
+SYSTEMS_IGNORED = frozenset({"space", "a", "n", "N", "e", "p", "r", "s", "t"})
 MIN_ROWS = 12
+_CACHED = 4096  # the sites rows' caches are cleared past this many entries
 CONFIRM_S = 5.0
 NAME_MAX = 24  # a name's column at most this wide (in full on the detail line)
 ALIAS_MAX = 64
@@ -125,6 +135,31 @@ def system_name(system: tuple[int, int], shared_sysid: bool) -> str:
     return f"SYS {system[1]:03X}"
 
 
+def key_text(system: tuple[int, int]) -> str:
+    """A system's key as the console takes it: BEE00-152."""
+    return f"{system[0]:05X}-{system[1]:03X}"
+
+
+def shown(system: tuple[int, int], name: str | None) -> str:
+    """A system as the user knows it: its name and key (DESIGN-M4c 12.11), the key alone without a name. Plain text."""
+    return f"{name} {key_text(system)}" if name else key_text(system)
+
+
+def counts_text(sites: int, talkgroups: int, units: int) -> str:
+    """What a system's deletion takes: "15 sites, 729 talkgroups, 412 units"."""
+    return ", ".join(
+        f"{n} {word}{'s' if n != 1 else ''}"
+        for n, word in ((sites, "site"), (talkgroups, "talkgroup"), (units, "unit"))
+    )
+
+
+def site_text(system: tuple[int, int], site: tuple[int, int, int]) -> str:
+    """A site of a system as RFSS-site, with its system ID when it isn't the system's (an adjacent site announced with
+    another)."""
+    sysid, rfss, number = site
+    return f"{rfss}-{number}" if sysid == system[1] else f"{sysid:03X}/{rfss}-{number}"
+
+
 @dataclass(frozen=True)
 class Cell:
     text: str  # plain text (escaped when rendered)
@@ -146,19 +181,20 @@ def fit(cells: list[Cell], width: int) -> str:
     """The cells that fit `width` (one space between), the lowest priority dropped first, in their order."""
     cells = list(cells)
     kept = list(range(len(cells)))
+    # each cell's width measured once (a page's rows are fitted at every refresh), again only when it is cut
+    sizes = [max(int(cell_len(c.text)), c.width) for c in cells]
 
     def size(idx: list[int]) -> int:
-        return sum(max(int(cell_len(cells[i].text)), cells[i].width) for i in idx) + max(
-            0, len(idx) - 1
-        )
+        return sum(sizes[i] for i in idx) + max(0, len(idx) - 1)
 
     for i in sorted((i for i in kept if cells[i].cut), key=lambda i: cells[i].priority):
         over = size(kept) - width
         if over <= 0:
             break
         c = cells[i]
-        room = max(c.cut, max(int(cell_len(c.text)), c.width) - over)
-        cells[i] = replace(c, text=cut(c.text, room), width=min(c.width, room))
+        room = max(c.cut, sizes[i] - over)
+        cells[i] = c = replace(c, text=cut(c.text, room), width=min(c.width, room))
+        sizes[i] = max(int(cell_len(c.text)), c.width)
     for i in sorted(kept, key=lambda i: cells[i].priority):
         if size(kept) <= width:
             break
@@ -196,13 +232,61 @@ class UnitTarget:
         return f"unit {format_unit(self.system, self.unit)}"
 
 
+@dataclass(frozen=True)
+class SystemTarget:
+    """What a systems row's key acts on: the system (DESIGN-M4c section 7)."""
+
+    system: tuple[int, int] | None
+    name: str | None = None
+
+    def label(self) -> str:
+        assert self.system is not None
+        return shown(self.system, self.name)
+
+
+@dataclass(frozen=True)
+class SiteTarget:
+    """What a sites row's key acts on: a site of the system open (section 7)."""
+
+    system: tuple[int, int] | None
+    site: tuple[int, int, int]
+    name: str | None = None
+
+    def label(self) -> str:
+        assert self.system is not None
+        return f"site {site_text(self.system, self.site)}" + (
+            f" ({self.name})" if self.name else ""
+        )
+
+
+AnyTarget = Target | UnitTarget | SystemTarget | SiteTarget
+
+
+@dataclass(frozen=True)
+class DeviceFacts:
+    """The focused device as it is at a refresh (R101-1): what the systems view judges sites by, the device Enter acts on
+    (`choose_site` reads the same). Read by the widget from the engine; the decoder's snapshot isn't renewed while its
+    device is paused, and after a focus change it is the other device's until the new one's first."""
+
+    device_id: str
+    sample_rate: float
+    zero_if: bool
+    movable: bool  # its capture can move: a controllable tuner without a server's spectrum
+    # the clock and what its decoder decodes now, as `choose_site` reads them (R102-1): the dial's 24 hours and the
+    # channels heard that `Site.plan` adds for the site decoded
+    now: float = 0.0
+    decoded_system: tuple[int, int] | None = None
+    decoded_site: tuple[int, int, int] | None = None
+    site_channels: tuple[int, frozenset[int], frozenset[int]] | None = None
+
+
 class Rows(Sequence["Row"]):
     """A view's rows, each built when read: a talkgroups view can hold 20,000 (the envelope), of which a refresh reads a
     page (DESIGN-M4b 14: the panel's reads <= 10 ms)."""
 
     def __init__(
         self,
-        ids: list,
+        ids: Sequence[Any],
         key: Callable[[Any], object],
         make: Callable[[Any], Row],
         find: Callable[[object], int | None] | None = None,
@@ -250,7 +334,7 @@ def index_of(rows: Sequence[Row], key: object) -> int | None:
 @dataclass(frozen=True)
 class Row:
     key: object
-    target: Target | UnitTarget
+    target: AnyTarget
     followed: bool  # its call chosen, or its unit watched (the row's color)
     build: Callable[[int], str]  # its line at a width
     detail: Callable[[], str]  # the detail line, for the cursor row
@@ -295,6 +379,19 @@ class P25PanelState:
         self.pending: tuple[object, object, float] | None = None
         # `r`: the target captured and the alias it had (Table E)
         self.prompt: tuple[Target | UnitTarget, str] | None = None
+        # the systems view: the system whose sites rows show (None: the systems rows), kept across the other views until
+        # Esc (12.16d); a site chosen by Enter, for the keyboard to apply to its device (section 6)
+        self.open: tuple[int, int] | None = None
+        self.choose: tuple[tuple[int, int], tuple[int, int, int]] | None = None
+        # the sites rows' reads kept between refreshes (DESIGN-M4c section 7: <= 10 ms at 2,000 sites): a system's
+        # name column by its sites' version; each site's "would hold" and line by everything they're made from
+        # (the table, its sites' version, the width): a table made again under the same key starts its version again (R101-3)
+        self._site_names: dict[tuple[int, int], tuple[systems.SystemState, int, int]] = {}
+        self.device: DeviceFacts | None = (
+            None  # the focused device's facts, set by the widget at each refresh (R101-1)
+        )
+        self._held: dict[tuple, str] = {}
+        self._site_lines: dict[tuple, str] = {}
         self.width = 42
         self.shown = MIN_ROWS
         self._alerted: set[int] = set()  # calls already announced outside the capture
@@ -375,10 +472,30 @@ class P25PanelState:
 
     # --- rows ---
 
+    def view_snapshot(self) -> P25Snapshot:
+        """What the views draw from: the decoder's latest snapshot, or before its first (P25 turned on a device not
+        started, or paused) an empty one: no signal, no system decoded, its time the clock's. The systems view's rows
+        come from the registry and the focused device, so they are there all the same (R103-1)."""
+        if self.snapshot is not None:
+            return self.snapshot
+        return P25Snapshot(
+            locked=False,
+            nac=None,
+            wacn=None,
+            sysid=None,
+            rfss=None,
+            site=None,
+            tsbk_pct=0.0,
+            tsbks=0,
+            mbts=0,
+            frequency_offset_hz=0.0,
+            calls=(),
+            adjacent=(),
+            time=self.device.now if self.device is not None else time.time(),
+        )
+
     def rows(self) -> Sequence[Row]:
-        snap = self.snapshot
-        if snap is None:
-            return []
+        snap = self.view_snapshot()
         view = VIEWS[self.view]
         if view == "channels":
             return self._channel_rows(snap)
@@ -386,6 +503,8 @@ class P25PanelState:
             return self._talkgroup_rows(snap)
         if view == "units":
             return self._unit_rows()
+        if view == "systems":
+            return self._system_rows(snap) if self.open is None else self._site_rows(snap)
         return self._log_rows(snap)
 
     def _state(self, system: tuple[int, int] | None) -> systems.SystemState | None:
@@ -401,7 +520,12 @@ class P25PanelState:
     def _name_width(names: list[str]) -> int:
         """One name column per view, as wide as its longest name (at most NAME_MAX), so the rows' columns line up;
         none when no row has a name."""
-        return min(NAME_MAX, max((int(cell_len(n)) for n in names), default=0))
+        widest = 0
+        for n in names:
+            widest = max(widest, len(n) if n.isascii() and n.isprintable() else int(cell_len(n)))
+            if widest >= NAME_MAX:
+                return NAME_MAX
+        return widest
 
     def store_line(self) -> str | None:
         """The database's state, when there is something to say (Table D): loading, read-only, failed, busy."""
@@ -742,6 +866,252 @@ class P25PanelState:
             parts.append(system_name(e.system, self._shared_sysid(e.system)))
         return "  ".join(parts)
 
+    def _device(self, snap: P25Snapshot) -> tuple[float, bool, bool]:
+        """(rate, zero_if, movable) of the device the view judges: the focused one's as it is (R101-1); the snapshot's
+        when none is known (the panel without the app: its tests, the sequence grid)."""
+        dev = self.device
+        if dev is None:
+            return snap.sample_rate, snap.zero_if, snap.capture_movable
+        return dev.sample_rate, dev.zero_if, dev.movable
+
+    def _decoded(
+        self, snap: P25Snapshot
+    ) -> tuple[tuple[int, int] | None, tuple[int, int, int] | None]:
+        """(the system, the site) the focused device's decoder decodes now, as `choose_site` reads them (R101-1, R102-1);
+        the snapshot's without a device (the panel's tests, the grid)."""
+        if self.device is not None:
+            return self.device.decoded_system, self.device.decoded_site
+        return self.system, snap.site_key
+
+    def _site_channels(
+        self, snap: P25Snapshot
+    ) -> tuple[int, frozenset[int], frozenset[int]] | None:
+        """The decoded site's channels that `Site.plan` adds (`site_channels()`): the decoder's now (R102-1)."""
+        return self.device.site_channels if self.device is not None else snap.site_channels
+
+    def _now(self, snap: P25Snapshot) -> float:
+        """The clock the view judges by (the dial's 24 hours, the ages): `choose_site`'s (R102-1); the snapshot's
+        without a device."""
+        return self.device.now if self.device is not None else snap.time
+
+    def _system_rows(self, snap: P25Snapshot) -> Sequence[Row]:
+        """The systems rows (DESIGN-M4c section 7): every system known, by name (case ignored), those without one after
+        it by key (12.16a); the one decoded now marked by its color. A row's counts are read when it is shown."""
+        tables = sorted(
+            systems.known(), key=lambda st: (st.name is None, (st.name or "").lower(), st.key)
+        )
+        current, _ = self._decoded(snap)
+        name_w = self._name_width([st.name or "" for st in tables])
+
+        def make(state: systems.SystemState) -> Row:
+            return Row(
+                ("system", state.key),
+                SystemTarget(state.key, state.name),
+                state.key == current,
+                partial(self._system_line, state, snap, name_w=name_w),
+                partial(self._system_detail, state, snap),
+            )
+
+        return Rows(tables, lambda st: ("system", st.key), make)
+
+    def _system_line(
+        self, state: systems.SystemState, snap: P25Snapshot, width: int, name_w: int = 0
+    ) -> str:
+        wide = width >= 60
+        view = state.site_view()
+        heard, imported = view.heard, view.imported
+        nacs = ",".join(f"{n:03X}" for n in state.site_nacs())
+        last = ago(max(0.0, self._now(snap) - state.last_heard)) if state.last_heard else "-"
+        cells = [
+            Cell(state.name or "", 8, width=name_w, cut=4),
+            Cell(key_text(state.key), 9, width=9),
+            Cell(f"{heard}/{imported}" + (" sites" if wide else "s"), 6, ">", width=7),
+            Cell(f"{len(state)}" + (" TGs" if wide else "t"), 5, ">", width=5),
+            Cell(f"{state.unit_count()}" + (" units" if wide else "u"), 4, ">", width=5),
+            Cell(last + (" ago" if wide and state.last_heard else ""), 6, ">", width=4),
+            Cell(("NAC " if wide else "") + nacs if nacs else "", 2, cut=7),
+        ]
+        return fit([x for x in cells if x.text or x.width], width)
+
+    def _system_detail(self, state: systems.SystemState, snap: P25Snapshot) -> str:
+        view = state.site_view()
+        sites, heard, imported = view.sites, view.heard, view.imported
+        parts = [escape(shown(state.key, state.name))]
+        if state.key == self._decoded(snap)[0]:
+            parts.append("decoded now")
+        parts.append(counts_text(len(sites), len(state), state.unit_count()))
+        parts.append(f"sites {heard} heard, {imported} imported")
+        nacs = state.site_nacs()
+        if nacs:
+            parts.append("NAC " + ",".join(f"{n:03X}" for n in nacs))
+        if state.last_heard:
+            parts.append(f"heard {ago(max(0.0, self._now(snap) - state.last_heard))} ago")
+        else:
+            parts.append("never heard")
+        parts.append("Enter: its sites")
+        return "  ".join(parts)
+
+    def _site_rows(self, snap: P25Snapshot) -> Sequence[Row]:
+        """The open system's sites rows (section 7), by key: its own system ID's first as `p25 sites` lists them; the
+        site decoded now marked by its color."""
+        system = self.open
+        state = self._state(system)
+        if system is None or state is None:
+            return []
+        view = state.site_view()
+        sites, keys = view.sites, view.keys
+        decoded_system, decoded_site = self._decoded(snap)
+        here = decoded_site if system == decoded_system else None
+        known = self._site_names.get(system)
+        if known is None or known[0] is not state or known[1] != view.version:
+            known = self._site_names[system] = (
+                state,
+                view.version,
+                self._name_width([s.name or "" for s in sites]),
+            )
+        name_w = known[2]
+
+        def make(site: systems.Site) -> Row:
+            key = (site.sysid, site.rfss, site.site)
+            return Row(
+                ("site", system, key),
+                SiteTarget(system, key, site.name),
+                key == here,
+                partial(self._site_line, site, system, snap, name_w=name_w),
+                partial(self._site_detail, site, system, snap),
+            )
+
+        def find(key: object) -> int | None:
+            if not isinstance(key, tuple) or len(key) != 3 or key[:2] != ("site", system):
+                return None
+            i = bisect_left(keys, key[2])
+            return i if i < len(keys) and keys[i] == key[2] else None
+
+        return Rows(sites, lambda s: ("site", system, (s.sysid, s.rfss, s.site)), make, find)
+
+    def would_hold(self, site: systems.Site, system: tuple[int, int], snap: P25Snapshot) -> str:
+        """What choosing the site would hold on this device at its rate (section 7): "all", "n of m" (the band's
+        channels), "fixed" on a capture that can't move (12.16c), "none" when no center holds its control channel, "-"
+        with no control channel known. As `choose_site` places it: `Site.plan`, the decoder's channels heard when it
+        decodes the site, and section 5's count (`placement.held_most`)."""
+        rate, zero_if, movable = self._device(snap)
+        if not movable:
+            return "fixed"
+        decoded_system, decoded_site = self._decoded(snap)
+        here = system == decoded_system and (site.sysid, site.rfss, site.site) == decoded_site
+        decoded = self._site_channels(snap) if here else None
+        now = self._now(snap)
+        recent = site.heard and now - site.last_heard <= systems.RECENT_S
+        key = (site, decoded, rate, zero_if, recent)  # what `plan` and the count are made from
+        text = self._held.get(key)
+        if text is None:
+            plan = site.plan(now, decoded)
+            held = (
+                placement.held_most(plan[0], plan[1], rate, zero_if)
+                if plan is not None and rate > 0
+                else None
+            )
+            if plan is None or rate <= 0:
+                text = "-"
+            elif held is None:
+                text = "none"
+            else:
+                text = "all" if held[0] == held[1] else f"{held[0]} of {held[1]}"
+            if len(self._held) > _CACHED:
+                self._held.clear()
+            self._held[key] = text
+        return text
+
+    @staticmethod
+    def _bands(site: systems.Site) -> str:
+        found = {placement.band_of(f) for f in (*site.control, *site.voice, site.cc_hz or 0)}
+        return "/".join(name for name, _, _ in placement.BANDS if name in found)
+
+    def _site_line(
+        self,
+        site: systems.Site,
+        system: tuple[int, int],
+        snap: P25Snapshot,
+        width: int,
+        name_w: int = 0,
+    ) -> str:
+        hold = self.would_hold(site, system, snap)
+        heard = ago(max(0.0, self._now(snap) - site.last_heard)) if site.heard else ""
+        key = (site, system, width, name_w, hold, heard)
+        line = self._site_lines.get(key)
+        if line is None:
+            line = self._site_line_made(site, system, width, name_w, hold, heard)
+            if len(self._site_lines) > _CACHED:
+                self._site_lines.clear()
+            self._site_lines[key] = line
+        return line
+
+    def _site_line_made(
+        self,
+        site: systems.Site,
+        system: tuple[int, int],
+        width: int,
+        name_w: int,
+        hold: str,
+        heard: str,
+    ) -> str:
+        wide = width >= 60
+        nac = f"{site.nac:03X}" if site.nac is not None else ("?" if site.imported else "")
+        # the first control channel and how many more (the cursor row's detail line lists them all)
+        control = (
+            f"{site.control[0] / 1e6:.4f}"
+            + (f" +{len(site.control) - 1}" if len(site.control) > 1 else "")
+            if site.control
+            else (f"{site.cc_hz / 1e6:.4f}" if site.cc_hz else "")
+        )
+        cells = [
+            Cell(site_text(system, (site.sysid, site.rfss, site.site)), 9, width=7),
+            Cell(site.name or "", 7, width=name_w, cut=4),
+            Cell(("NAC " if wide else "") + nac if nac else "", 5, width=7 if wide else 3),
+            Cell(hold if wide or "of" not in hold else hold.replace(" of ", "/"), 8, ">", width=8),
+            Cell(heard, 6, ">", width=4),
+            Cell(f"{len(site.voice)}" + (" voice" if wide else "v"), 4, ">", width=3),
+            Cell(self._bands(site), 4),
+            Cell(control, 3, cut=8),
+            Cell(site.county or "", 2, cut=4),
+        ]
+        return fit([x for x in cells if x.text or x.width], width)
+
+    def _site_detail(self, site: systems.Site, system: tuple[int, int], snap: P25Snapshot) -> str:
+        key = (site.sysid, site.rfss, site.site)
+        parts = [f"site {site_text(system, key)}"]
+        for text in (site.name, site.county):
+            if text:
+                parts.append(escape(text))
+        if site.nac is not None:
+            parts.append(f"NAC {site.nac:03X}")
+        elif site.imported:
+            parts.append("NAC ?")
+        if site.control:
+            parts.append("control " + ";".join(f"{f / 1e6:.4f}" for f in site.control))
+        if site.imported:
+            parts.append(f"{len(site.voice)} voice channel{'s' if len(site.voice) != 1 else ''}")
+        if site.heard:
+            heard = f" on {site.cc_hz / 1e6:.4f}" if site.cc_hz else ""
+            parts.append(
+                f"heard{heard} {ago(max(0.0, self._now(snap) - site.last_heard))} ago"
+                + (" (adjacent)" if site.adjacent else "")
+            )
+        hold = self.would_hold(site, system, snap)
+        rate = f"{self._device(snap)[0] / 1e6:g} MS/s"
+        parts.append(
+            {
+                "fixed": "this device's capture can't move",
+                "-": "no control channel known",
+                "none": f"no center at {rate} holds its control channel",
+                "all": f"at {rate} holds all its channels",
+            }.get(hold, f"at {rate} holds {hold} of its band's channels")
+        )
+        if (system, key) == self._decoded(snap):
+            parts.append("decoded now")
+        parts.append("Enter: choose it")
+        return "  ".join(parts)
+
     # --- the cursor ---
 
     def cursor(self, rows: Sequence[Row]) -> int | None:
@@ -780,13 +1150,13 @@ class P25PanelState:
         else:
             self.anchor()
 
-    def _target(self) -> tuple[Target | UnitTarget | None, str | None]:
+    def _target(self) -> tuple[AnyTarget | None, str | None]:
         """The target of an action key: the cursor row's, or None and why (the row has gone: the cursor takes the row
         at its place, for the next key)."""
         target, why, _ = self._target_row()
         return target, why
 
-    def _target_row(self) -> tuple[Target | UnitTarget | None, str | None, Row | None]:
+    def _target_row(self) -> tuple[AnyTarget | None, str | None, Row | None]:
         """`_target`, with the cursor's row (read once per key: R58-5)."""
         rows = self.rows()
         i = self.cursor(rows)
@@ -795,7 +1165,12 @@ class P25PanelState:
         row = rows[i]
         if row.key != self._key:
             self._key = row.key
-            return None, f"P25: that row has gone; the cursor is on {row.target.label()} now", None
+            # a label may hold a name from an import: escaped, the status line being markup (R58-3)
+            return (
+                None,
+                f"P25: that row has gone; the cursor is on {escape(row.target.label())} now",
+                None,
+            )
         if row.target.system is None:
             return None, "P25: that call's system wasn't known", None
         return row.target, None, row
@@ -813,7 +1188,8 @@ class P25PanelState:
                     return "P25: cancelled"  # the key does nothing else (R44-8)
                 if what == "delete":
                     assert (
-                        isinstance(captured, (Target, UnitTarget)) and captured.system is not None
+                        isinstance(captured, (Target, UnitTarget, SystemTarget, SiteTarget))
+                        and captured.system is not None
                     )
                     return self._delete(captured)
                 assert isinstance(captured, tuple)
@@ -831,6 +1207,10 @@ class P25PanelState:
                     done += f"; {watched} watched unit{'s' if watched != 1 else ''} still followed"
                 return self._apply(captured, lambda st: st.set_all(on), done)
         rows = self.rows()
+        if VIEWS[self.view] == "systems" and key in SYSTEMS_IGNORED:
+            return (
+                SYSTEMS_HINT  # the view's keys only (12.16b): a stray Space can't retune the radio
+            )
         match key:
             case "up" | "k":
                 self._move(rows, (self.cursor(rows) or 0) - 1)
@@ -849,8 +1229,10 @@ class P25PanelState:
                 self._key, self._index = None, 0
                 self.cursor(self.rows())
                 return f"P25: {TITLES[VIEWS[self.view]].lower()}"
-            case "space" | "enter":
+            case "space":
                 return self._toggle()
+            case "enter":
+                return self._enter() if VIEWS[self.view] == "systems" else self._toggle()
             case "e":
                 return self._rescan()
             case "p":
@@ -881,11 +1263,13 @@ class P25PanelState:
                 if target is None:
                     return why or "P25: no row here"
                 self.pending = ("delete", target, now)
-                return f"P25: delete {target.label()}{self._where(target)}? Press y to confirm"
+                return f"P25: delete {self._what(target)}? Press y to confirm"
             case "r":
                 target, why = self._target()
                 if target is None:
                     return why or "P25: no row here"
+                if isinstance(target, (SystemTarget, SiteTarget)):
+                    return SYSTEMS_HINT  # not reached: the systems view answers its keys first
                 state = self._state(target.system)
                 if isinstance(target, UnitTarget):
                     unit = state.unit(target.unit) if state is not None else None
@@ -931,9 +1315,82 @@ class P25PanelState:
         state = systems.get(*system) if system is not None else None
         return None if state is None else state.name
 
-    def _where(self, target: Target | UnitTarget) -> str:
+    def _where(self, target: AnyTarget) -> str:
         assert target.system is not None
+        if isinstance(target, SystemTarget):
+            return ""
+        if isinstance(target, SiteTarget):
+            return f" of {escape(shown(target.system, self.system_title(target.system)))}"
         return "" if target.system == self.system else f" ({self.system_label(target.system)})"
+
+    def _what(self, target: AnyTarget) -> str:
+        """What Del's confirmation names (markup: the names escaped): a system with everything that goes with it
+        (DESIGN-M4c section 8)."""
+        if isinstance(target, SystemTarget):
+            assert target.system is not None
+            state = self._state(target.system)
+            if state is not None:
+                counts = counts_text(len(state.sites), len(state), state.unit_count())
+                return f"{escape(target.label())}: {counts}, with their names and choices"
+        return f"{escape(target.label())}{self._where(target)}"
+
+    def _enter(self) -> str | None:
+        """Enter in the systems view (section 7): on a system, its sites rows; on a site, it is chosen (the keyboard
+        applies `choose` to the device: section 6)."""
+        target, why = self._target()
+        if target is None:
+            return why or "P25: no row here"
+        if isinstance(target, SystemTarget):
+            self.open = target.system
+            self._key, self._index = None, 0
+            state = self._state(target.system)
+            n = len(state.sites) if state is not None else 0
+            return f"P25 systems: {escape(target.label())}, {n} site{'s' if n != 1 else ''} (Enter chooses one, Esc back)"
+        if isinstance(target, SiteTarget):
+            assert target.system is not None
+            self.choose = (target.system, target.site)
+        return None
+
+    def systems_header(self) -> list[str]:
+        """The systems view's header (plain text): how many systems; or the open system, its sites and the rate its
+        sites' "would hold" is judged at."""
+        if self.open is None:
+            n = len(systems.known())
+            return [f"{n} system{'s' if n != 1 else ''}"]
+        state = self._state(self.open)
+        name = state.name if state is not None else None
+        # the name after the key, so a cropped header keeps the key (R96-2)
+        out = [key_text(self.open) + (f" {name}" if name else "")]
+        n = len(state.sites) if state is not None else 0
+        out.append(f"{n} site{'s' if n != 1 else ''}" if state is not None else "deleted")  # R101-2
+        rate = self._device(self.view_snapshot())[0]  # also before the first snapshot (R103-1)
+        if rate > 0:
+            out.append(f"at {rate / 1e6:g} MS/s")
+        return out
+
+    def systems_empty(self) -> str:
+        """Why the systems view has no rows (plain text)."""
+        if self.open is None:
+            return "no systems known yet"
+        if self._state(self.open) is None:
+            return f"{shown(self.open, None)} was deleted (Esc: back)"
+        return "no sites known (Esc: back)"
+
+    def back(self) -> str | None:
+        """Esc (section 7): in a system's sites rows, back to the systems rows, the cursor on that system's; None
+        elsewhere (Esc then gives the keys back, as Tab)."""
+        if VIEWS[self.view] != "systems" or self.open is None:
+            return None
+        key, self.open = ("system", self.open), None
+        rows = self.rows()
+        # on that system's row; when it has none (deleted meanwhile) on the row shown, which then is the cursor's (D4)
+        self._key, self._index = (key if index_of(rows, key) is not None else None), 0
+        self.cursor(rows)
+        return "P25: systems"
+
+    def hint(self) -> str | None:
+        """The systems view's keys, for the keyboard's hint there; None in the other views (theirs)."""
+        return SYSTEMS_HINT if VIEWS[self.view] == "systems" else None
 
     @staticmethod
     def _apply(
@@ -957,6 +1414,8 @@ class P25PanelState:
         target, why, row = self._target_row()
         if target is None or row is None:
             return why or "P25: no talkgroup here"
+        if isinstance(target, (SystemTarget, SiteTarget)):
+            return SYSTEMS_HINT  # not reached: the systems view answers its keys first
         assert target.system is not None
         if isinstance(target, UnitTarget):
             # the units view: watch (9.2), as the row shows it
@@ -978,7 +1437,7 @@ class P25PanelState:
     def _priority(self) -> str:
         """`p`: the row's talkgroup becomes its system's priority talkgroup, or stops being it (section 8)."""
         target, why = self._target()
-        if target is None or isinstance(target, UnitTarget):
+        if not isinstance(target, Target):
             return why or "P25: no talkgroup here"
         assert target.system is not None
         group = None if self._is_priority(target.system, target.group) else target.group
@@ -992,7 +1451,7 @@ class P25PanelState:
 
     def _rescan(self) -> str:
         target, why = self._target()
-        if target is None or isinstance(target, UnitTarget):
+        if not isinstance(target, Target):
             return why or "P25: no talkgroup here"
         assert target.system is not None
         return self._apply(
@@ -1001,10 +1460,25 @@ class P25PanelState:
             f"P25: TG {target.group}{self._where(target)}: its next encrypted call is looked at",
         )
 
-    def _delete(self, target: Target | UnitTarget) -> str:
+    def _delete(self, target: AnyTarget) -> str:
         """`y` after Del: the captured target deleted, whatever the rows or the system are by now (D3)."""
         assert target.system is not None
+        if isinstance(target, SystemTarget):
+            return self._delete_system(target)
         state = self._state(target.system)
+        if isinstance(target, SiteTarget):
+            key = target.site
+            took: list[list[tuple[int, int, int]]] = []
+            what = f"{escape(target.label())}{self._where(target)}"
+            if (
+                state is None
+            ):  # its system has no table (deleted since Del): a site's deletion never makes one
+                return f"P25: {what} is already gone"
+            done = f"P25: {what} deleted (heard again, it returns as heard)"
+            text = self._apply(target.system, lambda st: took.append(st.delete_sites([key])), done)
+            if took and not took[0]:  # gone since Del (a re-import, the console)
+                return f"P25: {what} is already gone"
+            return text
         if isinstance(target, UnitTarget):
             unit = target.unit
             if state is not None and state.unit(unit) is None:
@@ -1021,6 +1495,27 @@ class P25PanelState:
             lambda st: st.delete([target.group]),
             f"P25: TG {target.group}{self._where(target)} deleted (heard again, it starts afresh)",
         )
+
+    def _delete_system(self, target: SystemTarget) -> str:
+        """Del + y on a system (section 8, Table J): everything that is its, in memory at once and in the file in one
+        transaction (`systems.delete_system`, which refuses it while the database loads, 12.15b)."""
+        assert target.system is not None
+        label = escape(target.label())
+        if self._state(target.system) is None:
+            return f"P25: {label} is already gone"
+        try:
+            counts = systems.delete_system(target.system)
+        except systems.DatabaseLoading:
+            return "P25 database loading: try again when it's loaded"
+        if counts is None:
+            return f"P25: {label} is already gone"
+        if self.open == target.system:  # its sites rows were open: back to the systems rows
+            self.open = None
+            self._key, self._index = None, 0
+        store = p25store.get()
+        notice = store.notice() if store is not None else None
+        done = f"P25: deleted {label}: {counts_text(*counts)}"
+        return done + (f" ({escape(notice)})" if notice else "")
 
     def answer(self, text: str) -> str:
         """The alias prompt's Enter (7.2): the alias set on the target captured at `r` (empty: cleared)."""

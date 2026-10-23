@@ -395,7 +395,8 @@ Memories and panels:
 - `?`: show / hide the list of keys (a panel, like the numbered ones).
 - `Alt+1` to `Alt+9`: move the mapped panel to the next edge (left, bottom, right).
 - `Ctrl+1` to `Ctrl+9`: recall a band-stack slot; `Ctrl+0`: swap the A/B band stack.
-- `Tab`: give the decoder's panel the keys (the P25 panel: see below); `Tab` or `Escape` gives them back.
+- `Tab`: give the decoder's panel the keys (the P25 panel: see below); `Tab` or `Escape` gives them back (`Escape`
+  in the P25 systems view first goes back from a system's sites).
 
 Recalling a memory, a band-stack slot or A/B applies all the settings stored with
 it (mode, decoder, bandwidth, DMR timeslot, deviation), whatever the current mode.
@@ -414,7 +415,7 @@ When the P25 panel has the keys (`Tab`, or a click in the panel), its title, its
 still work:
 
 - `↑` / `↓` (or `k` / `j`), `PgUp` / `PgDn`, `Home` / `End`: move the cursor (a click on a row puts it there).
-- `←` / `→`: switch the view: active channels, talkgroups, call log, units.
+- `←` / `→`: switch the view: active channels, talkgroups, call log, units, systems.
 - `Space` or `Enter`: follow the cursor row's talkgroup, or stop (a followed talkgroup's row is colored). In the units
   view: watch the unit, or stop. A watched unit's group calls are followed as if their talkgroup were (its own grants
   and voice name it as the talker); `a` and `n` leave watching alone, and the header counts the units watched.
@@ -431,6 +432,20 @@ still work:
 - `r`: name the talkgroup, or in the units view the unit (an alias, typed on the status line; empty removes it).
 - `Delete`: forget the talkgroup or the unit (`y` confirms): its choice, name and what was learned of it; heard again,
   it starts afresh.
+
+The systems view lists every system tsdr knows, by name (those without one after, by `<WACN>-<SYSID>`): its sites
+heard and imported, talkgroups, units, NACs and when it was last heard; the system being decoded is colored. Its keys:
+
+- `Enter`: open the system's sites (each site's RFSS-site, name, county, NAC, channels, bands, when last heard, and
+  what this radio would hold at its sample rate as it is: `all`, `n of m` of its band's channels, or `fixed` on a
+  radio whose capture can't move); `Enter` on a site chooses it, as `p25 site` does (the dial on its control channel,
+  the capture centered on it). The site being decoded is colored.
+- `Escape`: back from a system's sites to the systems (elsewhere it gives the keys back). The system open stays open
+  while you look at the other views.
+- `Delete`: delete the site (heard again, it comes back as heard; imported again, as imported), or the system with
+  everything that is its, as `p25 system delete --yes` (`y` confirms; the question says how many sites, talkgroups and
+  units go).
+- `Space` and the talkgroup keys only list the view's keys there, so a stray key can't retune the radio.
 
 The units view lists every unit heard on the system, this session's first: when it was last seen, the talkgroup it
 last talked on, its transmissions, and on the cursor row the talkgroup it last affiliated to and its last site.

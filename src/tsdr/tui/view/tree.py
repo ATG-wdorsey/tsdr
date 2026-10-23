@@ -204,6 +204,9 @@ def _build_demod_children(m: UIModel, edge: Edge) -> tuple[WidgetSpec, ...]:
         props["image_mode"] = m.image_mode
     if kind == "p25":
         props["panel_focused"] = p25_keys(m)
+        props["focused_device_id"] = (
+            m.focused_device_id
+        )  # its systems view judges this device (R101-1)
     return (WidgetSpec(factory_kind, f"panel:demod:{kind}", props),)
 
 

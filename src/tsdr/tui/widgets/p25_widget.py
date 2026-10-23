@@ -18,15 +18,19 @@ from textual.message import Message
 from textual.reactive import reactive
 from textual.scrollbar import ScrollDown, ScrollTo, ScrollUp
 
+from tsdr.core import clock_sync
 from tsdr.core.events.events import DecoderOutputEvent, StatsUpdateEvent
+from tsdr.core.sdr.engine import get_engine
 from tsdr.radio.decoders.p25.decoder import P25Snapshot, P25Voice
 from tsdr.radio.decoders.p25.units import format_unit
+from tsdr.tui.commands.sdr.p25 import decoder_of, decoding
 from tsdr.tui.markup import escape, to_text
 from tsdr.tui.widgets.p25_panel import (
     FOLLOWED,
     MIN_ROWS,
     TITLES,
     VIEWS,
+    DeviceFacts,
     P25PanelState,
     cut,
     fit_remedy,
@@ -35,6 +39,7 @@ from tsdr.tui.widgets.section_panel import Section, SectionPanel, _SectionSurfac
 
 _SYSTEM_WIDTH, _QUALITY_WIDTH = 22, 16
 _SIDE_WIDTH = 42  # the side column's usable width
+_SYSTEMS_REDRAW_S = 0.5  # the systems view's redraw while shown (R102-1): a snapshot's interval
 FOCUSED_TITLE = "[reverse] P25 · KEYS · Tab/Esc to leave [/reverse]"
 # the bottom bar's columns: Rich's grid puts one column of padding between them
 _GAP = 1
@@ -58,6 +63,8 @@ class P25Widget(SectionPanel):
     """
 
     panel_focused: reactive[bool] = reactive(False)
+    # the focused device: a change redraws the systems view, which judges sites by it (R101-1)
+    focused_device_id: reactive[str | None] = reactive(None)
 
     # the handler's name stated (`on_p25_widget_clicked`): Textual would derive `on_p25widget_clicked` (review 53, R53-1);
     # the lint's mypy has no Textual, so it checks the keyword against `object`
@@ -85,6 +92,47 @@ class P25Widget(SectionPanel):
     def on_mount(self) -> None:
         if self.panel_focused:
             self.set_panel_title(FOCUSED_TITLE)
+        # the systems view redrawn every half second while shown, as snapshots redraw it while the device runs: the clock
+        # (the dial's 24 hours, the ages), a paused or stopped device's last decode and the console's imports and
+        # deletions reach it meanwhile (R102-1)
+        self._systems_timer = self.set_interval(_SYSTEMS_REDRAW_S, self._redraw_systems)
+
+    def on_unmount(self) -> None:
+        self._systems_timer.stop()
+
+    def _redraw_systems(self) -> None:
+        if VIEWS[self.state.view] == "systems":
+            self.refresh()
+
+    def watch_focused_device_id(self, _device_id: str | None) -> None:
+        self.refresh()
+
+    def update_config(self) -> None:
+        """A device's config or capabilities changed (the router): the systems view's rate and the rest are the focused
+        device's as it is, also while it is paused and sends no snapshot (R101-1)."""
+        self.refresh()
+
+    @staticmethod
+    def _device_facts() -> DeviceFacts | None:
+        """The focused device as `choose_site` will find it: its rate, whether its LO shows, whether its capture moves."""
+        context = get_engine().get_focused_device()
+        if context is None:
+            return None
+        caps = context.device.capabilities
+        decoder = decoder_of(context)
+        decoded_system, decoded_site, channels = (
+            decoding(decoder) if decoder is not None else (None, None, None)
+        )
+        return DeviceFacts(
+            context.device_id,
+            context.config.sample_rate,
+            caps.zero_if,
+            caps.frequency_controllable and not caps.provides_spectrum,
+            clock_sync.now_utc_seconds(),
+            decoded_system,
+            decoded_site,
+            channels,
+        )
 
     # event handlers
 
@@ -141,9 +189,9 @@ class P25Widget(SectionPanel):
     # render
 
     def build_sections(self) -> list[Section]:
-        snap = self.state.snapshot
-        if snap is None:
-            return [Section("Waiting...")]
+        self.state.device = self._device_facts()
+        # drawn before the decoder's first snapshot too: the systems view needs none (R103-1)
+        snap = self.state.view_snapshot()
         side = self.dock_edge != "bottom"
         system = self._render_system(snap, side)
         quality = self._render_quality(snap)
@@ -227,25 +275,32 @@ class P25Widget(SectionPanel):
         state.width, state.shown = width, shown
         view = VIEWS[state.view]
         wide = width >= 60
-        follow_new = state.follow_new()
-        extra = [] if follow_new is None else [f"new: {'follow' if follow_new else 'skip'}"]
-        if view == "talkgroups":
-            extra.append("all" if state.whole_system or snap.nac is None else f"NAC {snap.nac:03X}")
-            known, _ = state.nac_system()
-            if known is not None and state.system is None:
-                # no broadcasts here: the rows are the system its NAC names (3.1b), said so
-                title = state.system_title(known)
-                label = state.system_label(known)
-                # the header is markup; the name after the key, so a cropped line keeps the key (R96-2)
-                extra.append(f"{label} {escape(title)}" if title else label)
-        watched = state.watched()
-        if watched:
-            extra.append(f"{watched} watched")  # 9.2
-        priority = state.priority()
-        if priority is not None:
-            extra.append(
-                f"priority TG {priority}"
-            )  # last: the crop cuts it before the NAC and the system (R75-3)
+        if (
+            view == "systems"
+        ):  # the systems known, or the open system's sites and the rate they're judged at
+            extra = [escape(x) for x in state.systems_header()]
+        else:
+            follow_new = state.follow_new()
+            extra = [] if follow_new is None else [f"new: {'follow' if follow_new else 'skip'}"]
+            if view == "talkgroups":
+                extra.append(
+                    "all" if state.whole_system or snap.nac is None else f"NAC {snap.nac:03X}"
+                )
+                known, _ = state.nac_system()
+                if known is not None and state.system is None:
+                    # no broadcasts here: the rows are the system its NAC names (3.1b), said so
+                    title = state.system_title(known)
+                    label = state.system_label(known)
+                    # the header is markup; the name after the key, so a cropped line keeps the key (R96-2)
+                    extra.append(f"{label} {escape(title)}" if title else label)
+            watched = state.watched()
+            if watched:
+                extra.append(f"{watched} watched")  # 9.2
+            priority = state.priority()
+            if priority is not None:
+                extra.append(
+                    f"priority TG {priority}"
+                )  # last: the crop cuts it before the NAC and the system (R75-3)
         hint = "" if self.panel_focused else "  [dim]Tab: keys[/dim]"
         if wide:
             tabs = " ".join(
@@ -277,6 +332,8 @@ class P25Widget(SectionPanel):
         tail: list[str] = []
         if not rows:
             _, why = state.nac_system() if view in ("talkgroups", "units") else (None, None)
+            if view == "systems":
+                why = state.systems_empty()
             self._view_rows = (len(lines), ())
             # the view's last line: it may wrap (R53-6)
             return _lines(lines, [f"[dim]{escape(why) if why else 'none yet'}[/dim]"])

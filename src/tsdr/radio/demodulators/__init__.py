@@ -89,6 +89,9 @@ class Demodulator(ABC):
     # stage too: what such a decoder suggests matches what its command would do (P25: R88-5)
     device_rates: tuple[float, ...] | None = None
     max_sample_rate: float | None = None
+    # and whether the device's capture can move (a controllable tuner without a server's spectrum), set by its stage:
+    # P25's systems view says what a site would hold only where choosing it can move the capture (DESIGN-M4c 12.16c)
+    capture_movable: bool = True
     SIDEBAND: ClassVar[Literal["upper", "lower"] | None] = None
     FIXED_CHANNEL_BANDWIDTH: ClassVar[float | None] = None
     FIXED_SAMPLE_RATE: ClassVar[float | None] = None

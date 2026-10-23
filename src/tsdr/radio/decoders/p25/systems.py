@@ -155,6 +155,43 @@ class Site(NamedTuple):
     def imported(self) -> bool:
         return bool(self.control)
 
+    def control_channel(self, now: float) -> int | None:
+        """The channel choosing the site tunes to (DESIGN-M4c section 6, 12.13a): the control channel heard within
+        `RECENT_S`, else the first imported, else the one heard however long ago; None when neither is known."""
+        heard = self.cc_hz if self.heard else None
+        if heard is not None and now - self.last_heard <= RECENT_S:
+            return heard
+        if self.control:
+            return self.control[0]
+        return heard
+
+    def plan(
+        self, now: float, decoded: tuple[int, frozenset[int], frozenset[int]] | None = None
+    ) -> tuple[int, frozenset[int], frozenset[int]] | None:
+        """What choosing the site places (section 6): (the dial, the channels to hold, those only kept off the LO);
+        `decoded` the decoder's own (`site_channels()`) when it decodes this site, whose channels heard count too.
+        None without a control channel known."""
+        dial = self.control_channel(now)
+        if dial is None:
+            return None
+        channels = {*self.control, *self.voice, *([self.cc_hz] if self.cc_hz is not None else [])}
+        avoid: frozenset[int] = frozenset()
+        if decoded is not None:
+            channels |= decoded[1]
+            avoid = decoded[2]
+        return dial, frozenset(channels), avoid
+
+
+class _SiteView(NamedTuple):
+    version: int  # `SystemState._sites_version` when it was taken
+    sites: tuple[Site, ...]  # by key
+    keys: tuple[tuple[int, int, int], ...]
+    heard: int
+    imported: int
+
+
+# A control channel heard within this long is the site's (the owner, 2026-10-22: "recently" = within 24 hours)
+RECENT_S = 24 * 3600.0
 
 # A site's imported fields, as a sites CSV gives them (`sites_import.py`): (name, county, NAC, control Hz, voice Hz)
 SITE_IMPORTED = ("name", "county", "nac", "control", "voice")
@@ -249,6 +286,9 @@ class SystemState:
         self._rescans = 0
         self.nacs: dict[int, float] = {}  # the NACs its control channels used: NAC -> last heard
         self.sites: dict[tuple[int, int, int], Site] = {}  # (system ID, RFSS, site) -> its row
+        # bumped by every change to `sites`, under the lock: the systems view's reads are kept by it (`_site_view`)
+        self._sites_version = 0
+        self._site_view: _SiteView | None = None
         self.name: str | None = None  # from a sites import (DESIGN-M4c section 3)
         self._site_nacs: frozenset[int] = frozenset()  # the imported sites' NACs (S4)
         self._by_nac: dict[int, set[int]] = {}  # NAC -> the talkgroups heard on it
@@ -370,6 +410,32 @@ class SystemState:
             self.priority,
             self.name,
         )
+
+    def site_list(self) -> tuple[Site, ...]:
+        """Its sites by key (system ID, RFSS, site), taken under its lock for readers off the pipeline thread (which
+        adds a site heard meanwhile); kept until the sites change (the systems view reads it at every refresh)."""
+        return self.site_view().sites
+
+    def site_view(self) -> _SiteView:
+        """Its sites as the systems view reads them (by key, their keys, how many heard and imported), made again only
+        after the sites changed (`version`)."""
+        with self._lock:
+            view = self._site_view
+            if view is not None and view.version == self._sites_version:
+                return view
+            keys = tuple(sorted(self.sites))
+            sites = tuple(self.sites[k] for k in keys)
+            version = self._sites_version
+        view = _SiteView(
+            version, sites, keys, sum(x.heard for x in sites), sum(x.imported for x in sites)
+        )
+        self._site_view = view
+        return view
+
+    def site_nacs(self) -> list[int]:
+        """The NACs its control channels used, heard or an imported site's (S4), ascending."""
+        with self._lock:
+            return sorted(self.nacs.keys() | self._site_nacs)
 
     def uses_nac(self, nac: int) -> bool:
         """Whether its control channels used `nac`: heard on them, or an imported site's (M4b 3.1b with DESIGN-M4c S4)."""
@@ -502,6 +568,7 @@ class SystemState:
                 if new[:5] == old[:5] and new.last_heard - old.last_heard < 60.0:
                     return  # nothing new to save yet
             self.sites[key] = new
+            self._sites_version += 1
             self._dirty_sites.add(key)
 
     def _row(self, group: int, now: float) -> Talkgroup:
@@ -772,6 +839,7 @@ class SystemState:
                 self.sites[key] = _imported(row, values)
                 puts.append(self.sites[key])
             self.name = name
+            self._sites_version += 1
             self._index_site_nacs()
             # one write, so one transaction: a kill can't leave part of it in the file (the plan's envelope; R91-1)
             self._op(
@@ -789,6 +857,7 @@ class SystemState:
                     self._dirty_sites.discard(key)
                     gone.append(key)
             if gone:
+                self._sites_version += 1
                 self._index_site_nacs()
                 self._op(Write("site_delete", self.key, tuple(gone), True))
             return gone
@@ -801,6 +870,7 @@ class SystemState:
     def loaded_sites(self, sites: Iterable[Site]) -> None:
         for s in sites:
             self.sites[(s.sysid, s.rfss, s.site)] = s
+        self._sites_version += 1
         self._index_site_nacs()
 
     def loaded_units(self, fields: list[list]) -> None:

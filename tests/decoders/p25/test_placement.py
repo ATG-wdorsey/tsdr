@@ -2,6 +2,8 @@
 channels on a radio whose LO shows; `p25 fit`'s rate raised only, a listed rate or a whole MS/s, never past the maximum;
 the bands. The cases are the design's own, on PA-STARNet's real site 1-52 where it names one."""
 
+import random
+
 import pytest
 
 from tsdr.radio.decoders.p25 import placement
@@ -67,3 +69,28 @@ def test_the_bands():
         and placed.other_band == (154_257_500,)
         and 154_257_500 not in placed.outside
     )
+
+
+def test_held_most_counts_what_the_center_holds():
+    # the systems view's "would hold" (DESIGN-M4c section 7) is the center's count, found without its search of the
+    # grid: equal on the real site, and on sites whose channels sit on the raster where a point's reach ends
+    for rate in (12e3, 1e6, 2.4e6, 2.5e6, 6e6, 10e6):
+        for zero_if in (False, True):
+            placed = placement.center(CC, SITE, rate, zero_if)
+            want = (
+                None
+                if placed is None
+                else (len(placed.held), len(placed.held) + len(placed.outside))
+            )
+            assert placement.held_most(CC, SITE, rate, zero_if) == want
+    rng = random.Random(5)
+    for _ in range(2_000):
+        base = 851_000_000 + 6_250 * rng.randrange(1_000)
+        channels = [base + 6_250 * rng.randrange(400) for _ in range(rng.randint(1, 30))]
+        channels.append(160_000_000)  # another band's: never counted
+        dial, rate, zero_if = channels[0], rng.choice((1e6, 2.4e6, 2.5e6)), rng.random() < 0.5
+        placed = placement.center(dial, channels, rate, zero_if)
+        want = (
+            None if placed is None else (len(placed.held), len(placed.held) + len(placed.outside))
+        )
+        assert placement.held_most(dial, channels, rate, zero_if) == want

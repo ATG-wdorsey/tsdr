@@ -75,6 +75,9 @@ class DemodulatorStage:
             self._demodulator.zero_if = caps.zero_if
             self._demodulator.device_rates = caps.sample_rates
             self._demodulator.max_sample_rate = context.device_context.config.max_sample_rate
+            self._demodulator.capture_movable = (
+                caps.frequency_controllable and not caps.provides_spectrum
+            )
             self._demodulator.set_tuned_frequency(
                 int(context.device_context.config.tuned_frequency)
             )

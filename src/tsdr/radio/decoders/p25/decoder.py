@@ -260,6 +260,13 @@ class P25Snapshot:
     channel_kind: str | None = None  # the dial's: control, voice, data; None without a NID for 3 s
     cc_hz: int | None = None  # the site's control channel, as its broadcasts name it
     dial_hz: int | None = None
+    # The device's, for the systems view's "would hold" (DESIGN-M4c section 7, 12.16c): its LO shows in its capture;
+    # its capture can move
+    zero_if: bool = False
+    capture_movable: bool = True
+    # The site decoded (its system ID, RFSS, site) and `site_channels()`: choosing it holds its channels heard too
+    site_key: tuple[int, int, int] | None = None
+    site_channels: tuple[int, frozenset[int], frozenset[int]] | None = None
 
 
 class P25Decoder(Demodulator):
@@ -1227,6 +1234,12 @@ class P25Decoder(Demodulator):
         )
         state = self._state()
         capture, site = self._capture(), self.site_channels()
+        sysid, rfss, site_n = self._site_sysid, self._rfss, self._site
+        here = (
+            (sysid, rfss, site_n)
+            if sysid is not None and rfss is not None and site_n is not None
+            else None
+        )
         band = None if site is None else placement.band_channels(site[0], site[1])
         span = None if band is None else (band[0], band[-1])
         fit = self.fit()  # the panel suggests something only when the site's channels don't all fit
@@ -1258,6 +1271,10 @@ class P25Decoder(Demodulator):
             channel_kind=self._channel_kind(now),
             cc_hz=self._cc_hz(),
             dial_hz=self._dial_hz,
+            zero_if=self.zero_if,
+            capture_movable=self.capture_movable,
+            site_key=here,
+            site_channels=site,
         )
 
     def get_messages(self) -> list[DecodedMessage]:
