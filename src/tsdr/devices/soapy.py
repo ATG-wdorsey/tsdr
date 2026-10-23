@@ -237,6 +237,10 @@ class SoapySDRDevice:
             type_label=driver if driver else "Soapy",
             serial=serial or None,
         )
+        # Before it opens, whether its LO shows comes from the driver it is configured with (a `driver=` in its args wins,
+        # as in `_build_args`): placing a capture before the radio's first start keeps the LO off the channels (Q199).
+        # `open()` sets it again from the keys the driver reports; without a driver named it is known only then.
+        named = self._configured_driver()
         self._capabilities = DeviceCapabilities(
             frequency_range=None,
             frequency_controllable=True,
@@ -246,7 +250,16 @@ class SoapySDRDevice:
             gain_step=1.0,
             gain_unit="dB",
             bias_tee_supported=False,
+            zero_if=bool(named) and _is_zero_if(named),
         )
+
+    def _configured_driver(self) -> str:
+        """The driver it will be opened with: `driver=` in its device args, else `driver`; "" when Soapy will choose."""
+        for part in self._device_args.split(","):
+            key, _, value = part.partition("=")
+            if key.strip() == "driver" and value.strip():
+                return value.strip()
+        return self._driver
 
     def _build_args(self):
         """Build SoapySDR kwargs dict.
