@@ -151,6 +151,12 @@ class EventRouter(MixinBase):
 
     @on(DeviceStateChanged)
     def handle_device_state_changed(self, message: DeviceStateChanged) -> None:
+        if message.event.reason == "p25_database":
+            self.show_status(
+                "P25 database loading: paused until it's loaded"
+                if message.event.paused
+                else "P25 database loaded: resumed"
+            )
         tuner = self._reconciler.get("tuner")
         if tuner is not None:
             tuner.update_running_state(message.event)  # type: ignore[attr-defined]

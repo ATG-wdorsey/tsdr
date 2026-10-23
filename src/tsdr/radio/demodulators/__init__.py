@@ -85,6 +85,10 @@ class Demodulator(ABC):
     # Whether that device's LO shows in its capture (`DeviceCapabilities.zero_if`), set by its stage: a decoder that
     # places a capture keeps the LO off channels there (P25: DESIGN-M4c section 5)
     zero_if: bool = False
+    # and its rates (`DeviceCapabilities.sample_rates`: a list, or None) and `DeviceConfig.max_sample_rate`, set by its
+    # stage too: what such a decoder suggests matches what its command would do (P25: R88-5)
+    device_rates: tuple[float, ...] | None = None
+    max_sample_rate: float | None = None
     SIDEBAND: ClassVar[Literal["upper", "lower"] | None] = None
     FIXED_CHANNEL_BANDWIDTH: ClassVar[float | None] = None
     FIXED_SAMPLE_RATE: ClassVar[float | None] = None

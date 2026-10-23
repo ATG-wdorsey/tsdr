@@ -23,6 +23,7 @@ _IQFILE_CAPABILITIES = DeviceCapabilities(
     gain_step=1.0,
     gain_unit="dB",
     bias_tee_supported=False,
+    recording=True,
 )
 
 logger = logging.getLogger(__name__)

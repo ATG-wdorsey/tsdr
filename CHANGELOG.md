@@ -32,6 +32,11 @@ Work on the trunk since 0.5.0, for the next release.
   - placement: `c` and `p25 fit` hold as many of the site's channels as the rate allows (its imported ones too), the LO
     kept clear of them on radios whose LO shows; `p25 fit` raises the rate to the lowest listed rate that holds the
     site, or to the next whole MS/s up to the radio's maximum (`config --max-sample-rate`), never lowering it.
+  - choosing a site and deleting a system: `p25 sites`, `p25 site <system> <site>` (the dial on its control channel,
+    the capture centered on it at the rate as it is), `p25 system delete <system> --yes` (its sites, talkgroups and
+    units, in one transaction); a system's name from a sites import in the panel's header. The P25 database is used
+    only with P25 on the device (`D 5` first); while it loads, about a second when P25 first starts, the radio running
+    P25 is paused and changes are refused (startup and headless commands wait for it).
 
 ### Fixed
 

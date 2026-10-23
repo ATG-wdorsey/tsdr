@@ -182,7 +182,8 @@ def test_a_second_tsdr_only_reads(tmp_path):
     first.shutdown()
 
 
-def test_changes_made_while_it_loads_are_applied_in_order(tmp_path):
+def test_changes_made_while_it_loads_are_refused(tmp_path):
+    # DESIGN-M4c 12.15b: nothing changes while the database loads; nothing is held for its end
     store = _open(tmp_path)
     systems.confirm(A, 1.0).heard(1001, 2.0, True, False, None)
     store.flush()
@@ -192,14 +193,19 @@ def test_changes_made_while_it_loads_are_applied_in_order(tmp_path):
     store = p25store.P25Store(tmp_path, threaded=False)
     p25store.set_store(store)
     store.open()  # loading: nothing exists yet
-    assert systems.confirm(A, 3.0) is None
-    applied, _ = systems.user(A, lambda s: s.set_follow(1001, False))
-    assert not applied
-    systems.user(A, lambda s: s.set_follow(1001, True))
-    systems.user(A, lambda s: s.set_alias(1001, "late"))
-    store.run_pending()  # the load, then the held changes, in order
+    assert (
+        systems.confirm(A, 3.0) is None
+    )  # a device run anyway: its table comes at the load's end (D6)
+    for op in (lambda s: s.set_follow(1001, False), lambda s: s.set_alias(1001, "late")):
+        with pytest.raises(systems.DatabaseLoading):
+            systems.user(A, op)
+    with pytest.raises(systems.DatabaseLoading):
+        systems.delete_system(A)
+    store.run_pending()  # the load
     row = systems.get(*A).get(1001)
-    assert row.follow is True and row.alias == "late" and row.calls == 1
+    assert row.follow is None and row.alias is None and row.calls == 1
+    assert systems.get(*A).last_heard == 3.0
+    systems.user(A, lambda s: s.set_alias(1001, "after"))
     store.run_pending()
     assert store.shutdown() == 0
 
@@ -374,7 +380,8 @@ def test_an_error_on_the_stores_thread_fails_the_store(tmp_path, monkeypatch):
     p25store.set_store(store)
     store.open()
     deadline = time.monotonic() + 5.0
-    while store.state == "loading" and time.monotonic() < deadline:
+    # the registry's tables published (the store says "ready" a moment before: a change then is refused, 12.15b)
+    while not systems.ready() and time.monotonic() < deadline:
         time.sleep(0.01)
     assert store.state == "ready"
 
@@ -389,15 +396,16 @@ def test_an_error_on_the_stores_thread_fails_the_store(tmp_path, monkeypatch):
     assert store.shutdown() == 1
 
 
-def test_an_exit_during_the_load_counts_the_held_changes_once(tmp_path):
-    """R58-4: the load finishing during the exit's wait publishes nothing held."""
+def test_an_exit_during_the_load_counts_nothing_unsaved(tmp_path):
+    """12.15b: a change during the load was refused, so an exit then has nothing unsaved (R58-4's held count is gone)."""
     _open(tmp_path).shutdown()
     systems.clear()
     store = p25store.P25Store(tmp_path, threaded=False)
     p25store.set_store(store)
     store.open()
-    systems.user(A, lambda s: s.set_follow(1001, False))  # held
-    assert store.shutdown() == 1  # the load runs in it (no thread), after it was abandoned
+    with pytest.raises(systems.DatabaseLoading):
+        systems.user(A, lambda s: s.set_follow(1001, False))
+    assert store.shutdown() == 0
 
 
 def test_radioreference_export_parsing():
@@ -732,7 +740,7 @@ def test_a_reimport_replaces_the_imported_fields_and_keeps_the_heard(tmp_path):
         given = sites_import.parse(
             _SITES_HEADER + b",system_name\n" + rows.replace(b"\n", b"," + name + b"\n")
         )
-        return systems.user(A, lambda s: s.import_sites(given[A].sites, given[A].name))[1]
+        return systems.user(A, lambda s: s.import_sites(given[A].sites, given[A].name))
 
     assert imp(b"BEE00,2A1,1,1,1A5,One,,858.4875,\nBEE00,2A1,1,2,1A6,Two,,859.0125,\n", b"Sys") == (
         2,
@@ -797,3 +805,91 @@ def test_a_version_2_file_is_migrated_after_a_backup(tmp_path):
     assert state is not None and state.priority == 1001 and state.uses_nac(421)
     site = state.sites[(673, 1, 4)]
     assert site.heard and not site.imported and site.cc_hz == 858_487_500
+
+
+def test_deleting_a_system_removes_all_of_it_in_one_transaction(tmp_path):
+    # DESIGN-M4c section 8, S3: its sites, talkgroups, units, priority and row go, from memory at once and from the file
+    # in one transaction (children first: I29); another system stays; heard again it starts afresh with the defaults
+    store = _open(tmp_path)
+    other = (0xBEE01, 0x2A1)
+    for key in (A, other):
+        st = systems.confirm(key, 1_760_000_000.0)
+        st.heard(1001, 1_760_000_001.0, True, False, 0x1A5)
+        st.unit_heard(1000001, 1_760_000_002.0, group=1001)
+        st.heard_site(key[1], 1, 4, 858_487_500, False, 1_760_000_003.0)
+        systems.user(key, lambda s: s.set_priority(1001))
+        systems.user(key, lambda s: s.set_follow_new(False))
+    store.flush()
+    store.run_pending()
+    # a table another thread holds across the deletion (the decoder's mid-message, a flush's list of tables): nothing
+    # of it written after the deletion (S3, I29)
+    held = systems.get(*A)
+    assert systems.delete_system(A) == (1, 1, 1)
+    assert held is not None
+    held.heard(1002, 1_760_000_004.0, True, False, 0x1A5)
+    held.unit_heard(1000002, 1_760_000_004.0, group=1002)
+    held.flush()
+    assert systems.get(*A) is None and systems.get(*other) is not None
+    # a change aimed at the system heard takes it for none until it is confirmed again (Table J)
+    assert systems.deleted(A) and not systems.deleted(other)
+    assert [[w.kind for w in item.writes] for item in store._pending] == [["system_delete"]]
+    store.run_pending()
+    with sqlite3.connect(tmp_path / p25store.FILE) as db:
+        for table in ("systems", "sites", "talkgroups", "units"):
+            keys = {r[:2] for r in db.execute(f"SELECT wacn, sysid FROM {table}")}
+            assert keys == {other}, table
+    again = systems.confirm(A, 1_760_000_010.0)
+    assert again is not None and again.follow_new and again.priority is None and not again.rows()
+    assert not systems.deleted(A)
+    # no such system: nothing to delete
+    assert systems.delete_system((0xBEE09, 0x111)) is None
+
+
+def test_a_deleted_site_returns_as_heard(tmp_path):
+    # Table H row 5: Del of a site removes its row, heard or imported; heard again it returns as heard only
+    store = _open(tmp_path)
+    st = systems.confirm(A, 1_760_000_000.0)
+    given = sites_import.parse(_SITES_HEADER + b"\nBEE00,2A1,1,4,1A5,North,,858.4875,\n")[A]
+    systems.user(A, lambda s: s.import_sites(given.sites, given.name))
+    st.heard_site(0x2A1, 1, 4, 858_487_500, False, 1_760_000_001.0)
+    deleted = systems.user(A, lambda s: s.delete_sites([(0x2A1, 1, 4), (0x2A1, 9, 9)]))
+    assert deleted == [(0x2A1, 1, 4)]
+    assert not st.sites and not st.uses_nac(0x1A5)
+    store.run_pending()
+    with sqlite3.connect(tmp_path / p25store.FILE) as db:
+        assert db.execute("SELECT count(*) FROM sites").fetchone()[0] == 0
+    st.heard_site(0x2A1, 1, 4, 858_487_500, False, 1_760_000_002.0)
+    site = st.sites[(0x2A1, 1, 4)]
+    assert site.heard and not site.imported
+
+
+def test_a_deleted_system_is_made_again_only_by_d6_or_an_import(tmp_path):
+    # Table J, S3 (R97-1): after a deletion an ordinary change is refused where it is applied; an import naming the
+    # system makes it again (`makes`); D6's confirmation too. While the store loads, a deletion is refused (12.15b)
+    store = _open(tmp_path)
+    st = systems.confirm(A, 1_760_000_000.0)
+    st.heard(1001, 1_760_000_001.0, True, False, 0x1A5)
+    store.flush()
+    store.run_pending()
+    assert systems.delete_system(A) == (0, 1, 0)
+    with pytest.raises(systems.SystemDeleted):
+        systems.user(A, lambda s: s.set_alias(1001, "live"))
+    given = sites_import.parse(_SITES_HEADER + b"\nBEE00,2A1,1,4,1A5,North,,858.4875,\n")[A]
+    systems.user(A, lambda s: s.import_sites(given.sites, given.name), makes=True)
+    assert systems.get(*A) is not None and not systems.deleted(A)
+    systems.user(A, lambda s: s.set_alias(1001, "after the import"))
+    assert systems.get(*A).get(1001).alias == "after the import"
+    systems.delete_system(A)
+    assert systems.confirm(A, 1_760_000_002.0) is not None and not systems.deleted(
+        A
+    )  # D6 makes it again
+    store.run_pending()
+    assert store.shutdown() == 0
+    systems.clear()
+    store = p25store.P25Store(tmp_path, threaded=False)
+    p25store.set_store(store)
+    store.open()
+    with pytest.raises(systems.DatabaseLoading):
+        systems.delete_system(A)
+    store.run_pending()
+    assert systems.get(*A) is not None

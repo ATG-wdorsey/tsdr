@@ -30,6 +30,7 @@ milliseconds of capture time, oldest first.
 
 from __future__ import annotations
 
+import logging
 import re
 import threading
 from bisect import bisect_left, insort
@@ -38,6 +39,8 @@ from itertools import compress, repeat
 from typing import Any, NamedTuple
 
 from tsdr.radio.decoders.p25 import voice
+
+logger = logging.getLogger(__name__)
 
 _CLEAR = voice.ALGID_CLEAR
 
@@ -207,7 +210,8 @@ class Write(NamedTuple):
     - "all": the system's row, and every talkgroup's override cleared (`all`/`none`: one UPDATE);
     - "sites": upserts of `rows` (Sites);
     - "site_import": a sites import (DESIGN-M4c sections 3-4), one transaction: `rows` is (the system's `SystemRow`,
-      the sites written, the keys of the sites deleted) (R91-1);
+      the sites written, the keys of the sites deleted) (R91-1); "site_delete": the sites `rows` (their keys) deleted;
+    - "system_delete": everything of the system deleted, children first, in one transaction (DESIGN-M4c section 8);
     - "units": upserts of `rows` (Units); "unit_delete": the units `rows` (their IDs) deleted."""
 
     kind: str
@@ -264,6 +268,8 @@ class SystemState:
         self._name_width: tuple[int, int] | None = None
         # its row is in the file, or queued for it ahead of anything queued now (I29, R58-1)
         self.in_file = False
+        # deleted (DESIGN-M4c section 8): a reference kept elsewhere writes nothing more (S3, I29)
+        self.deleted = False
 
     # --- reads (any thread: one dict lookup of an immutable row) ---
 
@@ -514,6 +520,8 @@ class SystemState:
         under the lock (6.3: a value taken and queued at once, so no op queued between can be overwritten by an older
         value)."""
         with self._lock:
+            if self.deleted:
+                return
             if self._dirty_system:
                 self._op(Write("system", self.key, (self.system_row(),), False))
             if self._dirty_sites:
@@ -542,7 +550,7 @@ class SystemState:
         child without its system, which the load would skip (R58-1: a kill before a new system's first flush lost the
         user's committed changes)."""
         sink = _sink
-        if sink is None:
+        if sink is None or self.deleted:
             return
         if write.kind in ("tg", "sites", "units") and not self.in_file:
             self._dirty_system = False
@@ -771,6 +779,20 @@ class SystemState:
             )
             return new, len(sites) - new, removed
 
+    def delete_sites(self, keys: Iterable[tuple[int, int, int]]) -> list[tuple[int, int, int]]:
+        """Del of sites (DESIGN-M4c section 8, Table H row 5): their rows removed, heard and imported; heard again a site
+        returns as heard, re-imported as imported. One op. The keys that had a row."""
+        with self._lock:
+            gone = []
+            for key in keys:
+                if self.sites.pop(key, None) is not None:
+                    self._dirty_sites.discard(key)
+                    gone.append(key)
+            if gone:
+                self._index_site_nacs()
+                self._op(Write("site_delete", self.key, tuple(gone), True))
+            return gone
+
     def _index_site_nacs(self) -> None:
         self._site_nacs = frozenset(s.nac for s in self.sites.values() if s.nac is not None)
 
@@ -805,13 +827,10 @@ class SystemState:
 
 _systems: dict[tuple[int, int], SystemState] = {}
 _registry_lock = threading.RLock()
-# False while the store loads (Table D): no table exists, the user's changes are held, and the systems the decoder
-# confirms meanwhile get their tables at the load's end
+# False while the store loads (Table D): no table exists, the user's changes are refused (DESIGN-M4c 12.15b: the devices
+# running P25 are paused meanwhile), and a system the decoder confirms anyway gets its table at the load's end
 _ready = True
-_held: list[tuple[tuple[int, int], Callable[[SystemState], object]]] = []
 _confirmed: dict[tuple[int, int], float] = {}
-# The load was abandoned at an exit (R49-6): its held changes counted unsaved there, never applied (R58-4)
-_abandoned = False
 # Where ops and flushes go: the store's queue (READY), a counter of what isn't saved (READ_ONLY, FAILED), or nowhere
 # (no store: DISABLED). It returns whether the write was queued for the file.
 _sink: Callable[[Write], bool] | None = None
@@ -853,15 +872,82 @@ def confirm(key: tuple[int, int], now: float) -> SystemState | None:
     return state
 
 
-def user(key: tuple[int, int], op: Callable[[SystemState], object]) -> tuple[bool, object]:
+class SystemDeleted(LookupError):
+    """A change aimed at a system deleted and not made again since (DESIGN-M4c Table J, S3)."""
+
+
+class DatabaseLoading(RuntimeError):
+    """A change while the P25 database loads: refused, never held (DESIGN-M4c 12.15b)."""
+
+
+def user(
+    key: tuple[int, int], op: Callable[[SystemState], object], *, makes: bool = False
+) -> object:
     """A user's change to the system `key` (its table made if new; its row written first when the file hasn't it:
-    `SystemState._op`): (True, what `op` returned), or (False, None) when the store is loading and the change is held,
-    to be applied in order at the load's end (Table D)."""
+    `SystemState._op`): what `op` returned. Refused while the store loads (DatabaseLoading: nothing is held, 12.15b).
+    After the system's deletion only its D6 confirmation or an import naming it (`makes`) makes it again: an ordinary
+    change raises SystemDeleted (R97-1: checked here, where every change is applied, not only by its caller)."""
     with _registry_lock:
         if not _ready:
-            _held.append((key, op))
-            return False, None
-        return True, op(_make(key))
+            raise DatabaseLoading()
+        if not makes and _gone(key):
+            raise SystemDeleted(key)
+        return op(_make(key))
+
+
+# Deleted systems (DESIGN-M4c section 8): each key with its deletion's serial, so every decoder on one closes its calls
+# and confirms it again by D6 (Table J), which makes a new table with the defaults
+_deleted: dict[tuple[int, int], int] = {}
+_deletion_serial = 0
+
+
+def deletion_serial() -> int:
+    return _deletion_serial
+
+
+def deleted(key: tuple[int, int]) -> bool:
+    """Deleted and not made again (by its next D6 confirmation, or an import naming it): a user's change aimed at the
+    system heard takes it for none until then (Table J), so it can't make the table again first (a paused device's
+    decoder sees no chunk to reset at)."""
+    return _gone(key)
+
+
+def _gone(key: tuple[int, int]) -> bool:
+    return key in _deleted and key not in _systems
+
+
+def deleted_after(serial: int) -> tuple[set[tuple[int, int]], int]:
+    """(the systems deleted since `serial`, the serial now), read together."""
+    with _registry_lock:
+        return {key for key, n in _deleted.items() if n > serial}, _deletion_serial
+
+
+def delete_system(key: tuple[int, int]) -> tuple[int, int, int] | None:
+    """Del of a system (DESIGN-M4c section 8, Table J, S3): everything that is the system's removed from memory at once
+    (its sites, talkgroups and units with their names and choices, its priority, NACs and row) and from the file in one
+    transaction, children first (I29). The sites, talkgroups and units it had; None for a system with no table. Refused
+    while the store loads (DatabaseLoading, 12.15b)."""
+    with _registry_lock:
+        if not _ready:
+            raise DatabaseLoading()
+        return _remove_system(key)
+
+
+def _remove_system(key: tuple[int, int]) -> tuple[int, int, int] | None:
+    """Under the registry's lock: the table removed and its deletion queued."""
+    global _deletion_serial
+    state = _systems.pop(key, None)
+    counts = None
+    if state is not None:
+        with state._lock:
+            state.deleted = True  # nothing of it is written after the deletion (S3)
+            counts = (len(state.sites), len(state._rows), len(state._units))
+    sink = _sink
+    if sink is not None:
+        sink(Write("system_delete", key, (), True))
+    _deletion_serial += 1
+    _deleted[key] = _deletion_serial
+    return counts
 
 
 def known() -> list[SystemState]:
@@ -871,44 +957,26 @@ def known() -> list[SystemState]:
 
 def loading() -> None:
     """The store started its load: nothing exists until it is done."""
-    global _ready, _abandoned
+    global _ready
     with _registry_lock:
-        _ready, _abandoned = False, False
+        _ready = False
 
 
-def loaded(tables: dict[tuple[int, int], SystemState], sink: Callable[[Write], bool] | None) -> int:
-    """The load's end (Table D "load done"): the tables published, a table made for each system confirmed meanwhile,
-    and the user's changes held meanwhile applied in order, before any new change (under the registry's lock: a change
-    made meanwhile waits for them). How many were held."""
+def loaded(
+    tables: dict[tuple[int, int], SystemState], sink: Callable[[Write], bool] | None
+) -> None:
+    """The load's end (Table D "load done"): the tables published, and a table made for each system a decoder confirmed
+    meanwhile (a device run during the load anyway: D6); nothing else is replayed, since no change was held (12.15b)."""
     global _ready, _sink
     with _registry_lock:
         _systems.update(tables)
         _sink = sink
-        for key, now in _confirmed.items():
-            _make(key).heard_system(now)
-        _confirmed.clear()
-        held = list(_held)
-        _held.clear()
         try:
-            if not _abandoned:
-                for key, op in held:
-                    op(_make(key))
+            for key, now in _confirmed.items():
+                _make(key).heard_system(now)
         finally:
-            _ready = True  # never left loading, whatever an op raised (R58-2)
-    return len(held)
-
-
-def abandon_load() -> int | None:
-    """An exit while the store loads (Table D, R49-6): how many changes were held, now never applied (the caller counts
-    them unsaved), or None when the load has already published its tables (and applied them: R58-4)."""
-    global _abandoned
-    with _registry_lock:
-        if _ready:
-            return None
-        _abandoned = True
-        n = len(_held)
-        _held.clear()
-        return n
+            _confirmed.clear()
+            _ready = True  # never left loading (R58-2)
 
 
 def flush_all() -> None:
@@ -922,18 +990,13 @@ def set_sink(sink: Callable[[Write], bool] | None) -> None:
     _sink = sink
 
 
-def held() -> int:
-    """The user's changes held while the store loads."""
-    return len(_held)
-
-
 def clear() -> None:
-    """Forget every system, and the store's hold (tests, harnesses)."""
-    global _ready, _sink, _abandoned
+    """Forget every system, and the store's state (tests, harnesses)."""
+    global _ready, _sink, _deletion_serial
     with _registry_lock:
         _systems.clear()
-        _held.clear()
         _confirmed.clear()
+        _deleted.clear()
+        _deletion_serial = 0
         _ready = True
-        _abandoned = False
         _sink = None

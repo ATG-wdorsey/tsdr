@@ -449,7 +449,8 @@ without that setting isn't raised).
 In the console: `p25 follow <TG>... on|off`, `p25 follow all|none`, `p25 new on|off`, `p25 priority <TG>|none`,
 `p25 rescan <TG>... [--forget]`, `p25 alias <TG> <name>` (or `--clear`), `p25 delete <TG>...`, `p25 talkgroups`, `p25 db`,
 `p25 unit watch <ID>... on|off`, `p25 unit alias <ID> <name>` (or `--clear`), `p25 unit delete <ID>...`, `p25 units`,
-and `p25 fit`, which raises the rate as the site needs and centers the capture on it.
+`p25 sites`, `p25 site`, `p25 system delete`, and `p25 fit`, which raises the rate as the site needs and centers the
+capture on it.
 
 **The activity log:** `p25 log <file>` writes a CSV row for every call as it ends (its radio, start, duration, system,
 NAC, talkgroup and name, frequency, outcome, encryption, emergency, and the units heard talking); `p25 log off` stops
@@ -469,6 +470,18 @@ separated by `;`; a blank NAC, name, county or voice list is fine; other columns
 refused, naming its line, and nothing is imported. Importing a system's sites again replaces what its earlier import
 gave (a site no longer in the file loses it) and keeps what was heard. The imported sites' NACs name their system in the
 talkgroups view before its broadcasts do.
+
+**Choosing a site, deleting a system:** `p25 sites [<system>]` lists a system's sites, heard and imported (the system
+heard when none is named; a system by its name or `<WACN>-<SYSID>`). `p25 site <system> <site>` (the site by
+`<RFSS>-<site>` or its number) puts the dial on the site's control channel (the one heard within the last 24 hours, else
+the first imported, else the one heard longer ago) and centers the capture on the site as `c` does, at the rate as it
+is. `p25 system delete <system>` says what deleting it would remove: its sites, talkgroups and units, with their names
+and choices; with `--yes` it removes them, at once and from `p25.sqlite3` in one transaction. The database opens when
+P25 is first turned on, so every `p25` command that uses it needs P25 on the device (`D 5`) first. While it loads (about
+a second), the radios running P25 are paused (an IQ file's playback waits) and changes are refused (try again once it's
+loaded); a script's commands (startup commands, `--headless` lines) wait for the load. A system deleted while it is decoded closes its calls into the log, and comes
+back with the defaults once its broadcasts name it again. A system named by a sites import shows
+its name in the panel's header.
 
 **Kept across sessions:** the systems and sites heard and imported, every talkgroup's choice, names, what was learned of its
 encryption, the NACs it was heard on and when, every unit heard (with your watch and aliases), in `p25.sqlite3` in the

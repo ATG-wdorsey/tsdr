@@ -299,6 +299,13 @@ def _statements(w: Write) -> list[tuple[str, tuple]]:
         return out
     if w.kind == "sites":
         return [(_SQL["sites"], (json.dumps(_site_rows(w.key, w.rows)),))]
+    if w.kind == "site_delete":
+        return [(_DELETE_SITES, (*w.key, json.dumps([list(k) for k in w.rows])))]
+    if w.kind == "system_delete":  # children first (I29), one transaction (DESIGN-M4c section 8)
+        return [
+            (f"DELETE FROM {table} WHERE wacn = ? AND sysid = ?", w.key)
+            for table in ("units", "talkgroups", "sites", "systems")
+        ]
     if w.kind == "units":
         rows = [
             [
@@ -435,12 +442,9 @@ class P25Store:
         if self._closed:
             return 0
         self._closed = True
-        held = systems.abandon_load() if self.state != "idle" else None
-        if held is not None:
-            # the load abandoned: nothing written, its held changes never applied (R49-6, R58-4)
-            with self._lock:
-                self.unsaved += held
-        elif self.state == "ready":
+        if (
+            self.state == "ready"
+        ):  # an exit during the load writes nothing: no change was accepted then (12.15b)
             systems.flush_all()
         self._queue.put(_STOP)
         if self._thread is not None:
@@ -552,9 +556,10 @@ class P25Store:
         systems.set_sink(self._not_saved)
         logger.warning("p25_db_failed reason=%r", reason)
         if not self._published:
-            # failed during the load: empty tables published, the held changes not saved (6.5)
+            # failed during the load: empty tables published (6.5); the devices paused for it resume
             self._published = True
             systems.loaded({}, self._not_saved)
+            _notify_load(None)
 
     def _not_saved(self, write: Write) -> bool:
         if write.user:
@@ -771,14 +776,16 @@ class P25Store:
             if was_enabled:
                 gc.enable()
         self._published = True
-        held = systems.loaded(tables, sink)
+        try:
+            systems.loaded(tables, sink)
+        finally:
+            _notify_load(None)  # the paused devices resume, whatever publishing raised (L1)
         self._last_flush = self._clock()
         logger.info(
-            "p25_db_loaded state=%s systems=%d talkgroups=%d held=%d seconds=%.3f",
+            "p25_db_loaded state=%s systems=%d talkgroups=%d seconds=%.3f",
             self.state,
             len(tables),
             sum(len(s) for s in tables.values()),
-            held,
             time.monotonic() - t0,
         )
 
@@ -924,6 +931,29 @@ class P25Store:
 # --- the process's store ---
 
 _store: P25Store | None = None
+# Told of a device whose P25 decoder runs while the store loads (its first batch: to be paused), and with None when the
+# load ends (the store's thread: resume them) (DESIGN-M4c 12.15b)
+_load_listeners: list[Callable[[str | None], None]] = []
+
+
+def add_load_listener(listener: Callable[[str | None], None]) -> None:
+    _load_listeners.append(listener)
+
+
+def remove_load_listener(listener: Callable[[str | None], None]) -> None:
+    with contextlib.suppress(ValueError):
+        _load_listeners.remove(listener)
+
+
+def running(device_id: str | None) -> None:
+    """A P25 decoder's first batch on `device_id`: its device paused if the store is loading."""
+    if device_id and _store is not None and _store.state == "loading":
+        _notify_load(device_id)
+
+
+def _notify_load(device_id: str | None) -> None:
+    for listener in list(_load_listeners):
+        listener(device_id)
 
 
 def enable(directory: Path) -> P25Store | None:

@@ -4,7 +4,9 @@ Coordinates multiple SDR devices, their processing pipelines, and audio output.
 This is the main entry point for all SDR operations from the UI layer.
 """
 
+import contextlib
 import logging
+import threading
 from collections.abc import Mapping
 from dataclasses import replace
 from queue import Empty, Queue
@@ -49,6 +51,8 @@ from tsdr.core.workers import WorkerRunner
 from tsdr.devices import DeviceParams, create_device
 from tsdr.devices.base import DeviceCapabilities
 from tsdr.radio.audio_decoders import CARRIER_MODES
+from tsdr.radio.decoders.p25 import store as p25store
+from tsdr.radio.decoders.p25 import systems as p25systems
 from tsdr.radio.registry import DEMODULATOR_CLASSES
 from tsdr.radio.registry import demod_profile as build_profile
 
@@ -132,6 +136,12 @@ class SDREngine:
             self.event_bus.subscribe(DecoderOutputEvent, self._on_decoder_output)
             self.event_bus.subscribe(SearchTuneEvent, self._on_search_tune)
             self.event_bus.subscribe(MemoriesChangedEvent, self._on_memories_changed)
+            self._p25_lock = threading.Lock()
+            self._pause_lock = (
+                threading.Lock()
+            )  # set_paused's state: three threads may call it (L2)
+            self._p25_paused: list[str] = []  # paused for the P25 database's load (_on_p25_load)
+            p25store.add_load_listener(self._on_p25_load)
 
     def add_device(
         self,
@@ -325,7 +335,49 @@ class SDREngine:
         if self.devices[device_id].state == DeviceState.ERROR:
             self.stop_device(device_id)
 
-    def set_paused(self, device_id: str, paused: bool) -> None:
+    # While the P25 database loads (about a second, once per session) nothing may change it, the decoder's broadcasts
+    # included: a P25 decoder that runs during the load has its device paused (Space's pause; a recording's reader waits
+    # instead), resumed at the load's end (DESIGN-M4c 12.15b, d). The store calls this: from a decoder's first batch (the
+    # pipeline worker's thread), and from its own thread at the end. One lock, so a pause can't land after the end's
+    # resume, and none once the load has ended (R99-1).
+    def _on_p25_load(self, device_id: str | None) -> None:
+        with self._p25_lock:
+            if device_id is None:
+                ids, self._p25_paused = self._p25_paused, []
+                for one in ids:
+                    self._hold_for_p25(one, False)
+                return
+            context = self.devices.get(device_id)
+            if p25systems.ready() or context is None or context.state != DeviceState.RUNNING:
+                return
+            if context.paused or device_id in self._p25_paused:
+                return  # a device the user paused stays paused, and isn't resumed
+            self._p25_paused.append(device_id)
+            self._hold_for_p25(device_id, True)
+
+    def _hold_for_p25(self, device_id: str, hold: bool) -> None:
+        """Under `_p25_lock`: the device paused (or resumed) for the P25 database's load."""
+        context = self.devices.get(device_id)
+        if context is None:
+            return
+        if context.device.capabilities.recording:
+            context.hold_reads = (
+                hold  # its reader waits: nothing of the recording is dropped (12.15d)
+            )
+            self.event_bus.publish(
+                DeviceStateChangedEvent(
+                    device_id=device_id,
+                    running=True,
+                    paused=hold,
+                    reason="p25_database",
+                    source_id="engine",
+                )
+            )
+            return
+        with contextlib.suppress(SDRException):  # stopped or removed meanwhile
+            self.set_paused(device_id, hold, reason="p25_database")
+
+    def set_paused(self, device_id: str, paused: bool, reason: str | None = None) -> None:
         """Pause or resume a running device (Space).
 
         Paused, the radio keeps streaming and the I/O worker keeps reading it, so no
@@ -339,6 +391,18 @@ class SDREngine:
         if device_id not in self.devices:
             raise SDRException(f"Device {device_id} not found")
         context = self.devices[device_id]
+        if reason is None:
+            # the user's own pause or resume: the P25 database's load leaves it as the user set it (R99-3)
+            with self._p25_lock:
+                if device_id in self._p25_paused:
+                    self._p25_paused.remove(device_id)
+                    context.hold_reads = False
+        with self._pause_lock:
+            self._set_paused(device_id, context, paused, reason)
+
+    def _set_paused(
+        self, device_id: str, context: SDRDeviceContext, paused: bool, reason: str | None
+    ) -> None:
         if context.state != DeviceState.RUNNING:
             raise SDRException(f"Device {device_id} is not running")
         if paused == context.paused:
@@ -361,7 +425,7 @@ class SDREngine:
             worker.request_flush()
         self.event_bus.publish(
             DeviceStateChangedEvent(
-                device_id=device_id, running=True, paused=paused, source_id="engine"
+                device_id=device_id, running=True, paused=paused, reason=reason, source_id="engine"
             )
         )
 
@@ -1108,6 +1172,7 @@ class SDREngine:
         """
         logger.info("engine_shutdown_starting")
         self._shut_down = True
+        p25store.remove_load_listener(self._on_p25_load)
 
         # Stop all devices (this stops I/O and pipeline workers)
         device_ids = list(self.devices.keys())

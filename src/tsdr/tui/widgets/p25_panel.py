@@ -33,7 +33,6 @@ MIN_ROWS = 12
 CONFIRM_S = 5.0
 NAME_MAX = 24  # a name's column at most this wide (in full on the detail line)
 ALIAS_MAX = 64
-_HOLD = " (P25 database loading: applied when it's loaded)"
 FOLLOWED = "cyan"
 # The call log's outcomes as short tags (the legend is in the key list, `?`).
 OUTCOME_TAGS = {
@@ -255,6 +254,32 @@ class Row:
     followed: bool  # its call chosen, or its unit watched (the row's color)
     build: Callable[[int], str]  # its line at a width
     detail: Callable[[], str]  # the detail line, for the cursor row
+
+
+def fit_remedy(snap: P25Snapshot, wide: bool) -> str:
+    """What to do when the site's channels don't all fit the capture (DESIGN-M4c R88-5, 12.12): `c` when a center at the
+    rate holds them (review 56, R56-5; R95-3); `p25 fit` and the rate it would set only when that holds more; else the
+    missing setting, or the radio's maximum; "" when they fit."""
+    fit = snap.fit
+    if fit is None:
+        return ""
+    if fit.fits_now:
+        return "press c to center the capture on the site" if wide else "c: center on the site"
+    if fit.more and fit.center is not None:
+        rate = f"{fit.rate / 1e6:g}"
+        return (
+            f"center {fit.center / 1e6:.1f}, {rate} MS/s (p25 fit)"
+            if wide
+            else f"p25 fit: {fit.center / 1e6:.1f}, {rate} MS/s"
+        )
+    needs = f"it needs {rate_text(fit.need)} MS/s"
+    if fit.short == "no max_sample_rate":
+        return (
+            f"{needs}: config --max-sample-rate lets p25 fit raise it"
+            if wide
+            else "set config --max-sample-rate"
+        )
+    return f"{needs}: the radio's maximum" if wide else "the radio's maximum"
 
 
 class P25PanelState:
@@ -900,6 +925,12 @@ class P25PanelState:
     def system_label(self, system: tuple[int, int]) -> str:
         return system_name(system, self._shared_sysid(system))
 
+    @staticmethod
+    def system_title(system: tuple[int, int] | None) -> str | None:
+        """The system's name from a sites import (DESIGN-M4c 12.11), plain text; None without one."""
+        state = systems.get(*system) if system is not None else None
+        return None if state is None else state.name
+
     def _where(self, target: Target | UnitTarget) -> str:
         assert target.system is not None
         return "" if target.system == self.system else f" ({self.system_label(target.system)})"
@@ -908,11 +939,15 @@ class P25PanelState:
     def _apply(
         system: tuple[int, int], op: Callable[[systems.SystemState], object], done: str
     ) -> str:
-        """A user's change (DESIGN-M4b 6.3): now, or held while the database loads; the status line says which, and
-        when it won't be saved (read-only, failed)."""
-        applied, _ = systems.user(system, op)
-        if not applied:
-            return done + _HOLD
+        """A user's change (DESIGN-M4b 6.3); the status line says when it won't be saved (read-only, failed). Refused
+        while the database loads (DESIGN-M4c 12.15b), and to a system deleted since the key named it (a confirmation
+        or an alias typed across the deletion: Table J)."""
+        try:
+            systems.user(system, op)
+        except systems.DatabaseLoading:
+            return "P25 database loading: try again when it's loaded"
+        except systems.SystemDeleted:
+            return f"P25: {system[0]:05X}-{system[1]:03X} was deleted (it returns when its broadcasts confirm it again)"
         store = p25store.get()
         notice = store.notice() if store is not None else None
         # the store's text escaped: it may hold a path or an OS error (R58-3)
@@ -1045,22 +1080,7 @@ class P25PanelState:
                     )
                 else:
                     line = f"TG {c.call.group} {freq:.4f} outside {low / 1e6:.1f}-{high / 1e6:.1f}"
-                remedy = ""
-                if snap.fit is not None and snap.fit[3] <= snap.sample_rate:
-                    # the capture's rate holds the site: `c` centers it there (review 56, R56-5)
-                    remedy = (
-                        "press c to center the capture on the site"
-                        if wide
-                        else "c: center on the site"
-                    )
-                elif snap.fit is not None:  # what `p25 fit` would set
-                    _, _, center, rate = snap.fit
-                    remedy = (
-                        f"center {center / 1e6:.1f}, {rate_text(rate)} MS/s or more (p25 fit)"
-                        if wide
-                        else f"p25 fit: {center / 1e6:.1f}, {rate_text(rate)} MS/s"
-                    )
-                return line, remedy
+                return line, fit_remedy(snap, wide)
         return None
 
     def new_alerts(self) -> list[str]:
@@ -1095,9 +1115,9 @@ class P25PanelState:
             if state is not None and not state.chosen(call.group, call.source):
                 continue
             self._alerted.add(call.cid)
-            fits = snap.fit is not None and snap.fit[3] <= snap.sample_rate  # `c` is enough (R56-5)
+            remedy = fit_remedy(snap, False)
             out.append(
-                f"P25: TG {call.group} on {call.frequency_hz / 1e6:.4f} is outside the capture "
-                + ("(c: center on the site)" if fits else "(p25 fit)")
+                f"P25: TG {call.group} on {call.frequency_hz / 1e6:.4f} is outside the capture"
+                + (f" ({remedy})" if remedy else "")
             )
         return out

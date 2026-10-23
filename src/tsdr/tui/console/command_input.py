@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from textual import on, work
 
+from tsdr.radio.decoders.p25 import systems as p25systems
 from tsdr.radio.decoders.p25.units import mask_command
 from tsdr.tui._mixin_base import MixinBase
 from tsdr.tui.commands import registry
@@ -128,13 +130,25 @@ class CommandInputMixin(MixinBase):
         )
         self.query_one(ConsoleWidget).write_info(f"[red]{escape(str(error))}[/]")
 
+    # A script's next line waits for the P25 database's load (DESIGN-M4c 12.15c): a script turning P25 on and then
+    # importing works, where a command typed during the load is refused; at most this long, then it runs anyway
+    P25_LOAD_WAIT_S = 60.0
+
     def _run_startup_commands(self) -> None:
         self._startup_index = 0
+        self._p25_wait_since: float | None = None
         self._execute_next_startup_command()
 
     def _execute_next_startup_command(self) -> None:
         if self._startup_index >= len(self.startup_commands):
             return
+        if not p25systems.ready():
+            since = self._p25_wait_since or time.monotonic()
+            self._p25_wait_since = since
+            if time.monotonic() - since < self.P25_LOAD_WAIT_S:
+                self.set_timer(0.1, self._execute_next_startup_command)
+                return
+        self._p25_wait_since = None
 
         i = self._startup_index + 1
         total = len(self.startup_commands)

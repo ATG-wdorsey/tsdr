@@ -19,10 +19,18 @@ from textual.reactive import reactive
 from textual.scrollbar import ScrollDown, ScrollTo, ScrollUp
 
 from tsdr.core.events.events import DecoderOutputEvent, StatsUpdateEvent
-from tsdr.radio.decoders.p25.decoder import P25Snapshot, P25Voice, rate_text
+from tsdr.radio.decoders.p25.decoder import P25Snapshot, P25Voice
 from tsdr.radio.decoders.p25.units import format_unit
 from tsdr.tui.markup import escape, to_text
-from tsdr.tui.widgets.p25_panel import FOLLOWED, MIN_ROWS, TITLES, VIEWS, P25PanelState, cut
+from tsdr.tui.widgets.p25_panel import (
+    FOLLOWED,
+    MIN_ROWS,
+    TITLES,
+    VIEWS,
+    P25PanelState,
+    cut,
+    fit_remedy,
+)
 from tsdr.tui.widgets.section_panel import Section, SectionPanel, _SectionSurface
 
 _SYSTEM_WIDTH, _QUALITY_WIDTH = 22, 16
@@ -189,7 +197,9 @@ class P25Widget(SectionPanel):
         )
         if snap.sysid is not None:
             wacn = f"  WACN {snap.wacn:05X}" if snap.wacn is not None else ""
-            lines.append(f"SYS {snap.sysid:03X}{wacn}")
+            # its name from a sites import beside its key (DESIGN-M4c 12.11), after it: a cropped line keeps the key (R95-4)
+            name = self.state.system_title(self.state.system)
+            lines.append(f"SYS {snap.sysid:03X}{wacn}{'  ' + escape(name) if name else ''}")
         if snap.rfss is not None and snap.site is not None:
             lines.append(f"RFSS {snap.rfss}  SITE {snap.site}")
         if snap.adjacent:
@@ -200,16 +210,14 @@ class P25Widget(SectionPanel):
         if snap.capture is not None:
             low, high = snap.capture
             lines.append(f"[dim]capture {low / 1e6:.3f}-{high / 1e6:.3f}[/dim]")
-            # the site's channels heard don't all fit: what `p25 fit` would set
+            # the site's channels don't all fit: what to do (R88-5)
             if snap.fit is not None:
-                site_low, site_high, center, rate = snap.fit
-                lines.append(f"[yellow]site {site_low / 1e6:.4f}-{site_high / 1e6:.4f}[/yellow]")
                 lines.append(
-                    f"[yellow]p25 fit: {center / 1e6:.4f}, {rate_text(rate)} MS/s[/yellow]"
-                    if side
-                    else f"[yellow]center {center / 1e6:.4f}, {rate_text(rate)} MS/s or more "
-                    "(p25 fit)[/yellow]"
+                    f"[yellow]site {snap.fit.low / 1e6:.4f}-{snap.fit.high / 1e6:.4f}[/yellow]"
                 )
+                remedy = fit_remedy(snap, not side)
+                if remedy:
+                    lines.append(f"[yellow]{escape(remedy)}[/yellow]")
         return lines
 
     def _render_view(self, snap: P25Snapshot, width: int, shown: int) -> Group:
@@ -226,7 +234,10 @@ class P25Widget(SectionPanel):
             known, _ = state.nac_system()
             if known is not None and state.system is None:
                 # no broadcasts here: the rows are the system its NAC names (3.1b), said so
-                extra.append(state.system_label(known))
+                title = state.system_title(known)
+                label = state.system_label(known)
+                # the header is markup; the name after the key, so a cropped line keeps the key (R96-2)
+                extra.append(f"{label} {escape(title)}" if title else label)
         watched = state.watched()
         if watched:
             extra.append(f"{watched} watched")  # 9.2

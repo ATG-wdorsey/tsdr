@@ -159,6 +159,8 @@ class SDRDeviceContext:
         self.paused_seconds = 0.0
         self.paused_at_utc = 0.0
         self.resumed_at_utc = 0.0
+        # A recording's reads held while the P25 database loads (its reader waits: nothing dropped, DESIGN-M4c 12.15d)
+        self.hold_reads = False
         # Guards state transitions the I/O worker makes from its own thread.
         self._state_lock = threading.Lock()
         # The last engine-wide config sent to the pipeline worker.

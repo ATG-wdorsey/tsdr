@@ -253,7 +253,9 @@ class P25Snapshot:
     # highest, Hz: against `capture`, the center and rate that would hold them all.
     site_span: tuple[int, int] | None = None
     # `fit()` while the site's channels heard don't all fit the capture: the panel's advice, as `p25 fit` and `c` place it
-    fit: tuple[int, int, float, float] | None = None
+    fit: placement.Advice | None = (
+        None  # the site's channels don't all fit the capture: what to do (R88-5)
+    )
     sample_rate: float = 0.0  # the capture's
     channel_kind: str | None = None  # the dial's: control, voice, data; None without a NID for 3 s
     cc_hz: int | None = None  # the site's control channel, as its broadcasts name it
@@ -291,9 +293,14 @@ class P25Decoder(Demodulator):
         self._tracker = CallTracker()
         self._reports = ReportWindow()
         self._follower = Follower()
+        self._deletions_seen = (
+            systems.deletion_serial()
+        )  # a deletion before this decoder isn't its concern
         self._log: collections.deque[P25LogEntry] = collections.deque(maxlen=_LOG_CALLS)
         self._dirty = False
         self._reset_state()
+        # its first batch: its device paused while the database loads (DESIGN-M4c 12.15b)
+        self._first_batch = follow
         if follow:
             p25store.started()  # the first P25 decoder opens the database (Table D)
 
@@ -315,8 +322,10 @@ class P25Decoder(Demodulator):
         self._cc_channel: int | None = None  # the control channel's own, from its broadcasts
         # D6: a key one NET_STS_BCST named, not (yet) the system's: the next broadcast confirms it or forgets it
         self._candidate: tuple[int, int] | None = None
-        # every channel granted (Hz): the site's channels heard, for its placement (placement.py)
+        # every channel granted (Hz), and of them the Phase 1 (FDMA) ones: the site's channels heard, for its placement
+        # (placement.py: the Phase 2 ones only kept off the LO until M5, as M4b's R57-5)
         self._heard_hz: frozenset[int] = frozenset()
+        self._heard_fdma: frozenset[int] = frozenset()
         self._dirty = True
 
     def _reset_state(self) -> None:
@@ -361,8 +370,20 @@ class P25Decoder(Demodulator):
         self._imbe = ImbeDecoder()
         self._agc = VoiceAGC(max_gain=_AGC_MAX_GAIN, start_gain=_AGC_START_GAIN, peak=_AGC_PEAK)
 
+    def _check_deletions(self) -> None:
+        """A system deleted (DESIGN-M4c section 8, Table J): when it is this decoder's, its calls close into the log and
+        D6 confirms it again, which makes a new table with the defaults. A key heard once has no table yet."""
+        if systems.deletion_serial() != self._deletions_seen:
+            deleted, self._deletions_seen = systems.deleted_after(self._deletions_seen)
+            if self._system() in deleted:
+                self._reset_system()
+
     def demodulate(self, iq_samples: np.ndarray, capture_utc_s: float) -> None:
         self._chunk_ended = []  # R52-4: this chunk's ended transmissions only
+        if self._first_batch:
+            self._first_batch = False
+            p25store.running(self.radio)  # the stage has named its device by now
+        self._check_deletions()
         symbols = self._demod.process(iq_samples)
         if len(symbols) == 0:  # a chunk shorter than a symbol: the voice channel still gets it
             if self._channel is not None:
@@ -813,6 +834,10 @@ class P25Decoder(Demodulator):
         if new:
             call.nac = self._nac
         freq = call.frequency_hz
+        if freq is not None and call.slot is None and freq not in self._heard_fdma:
+            self._heard_fdma = self._heard_fdma | {
+                freq
+            }  # replaced whole: fits read it on the main thread
         if freq is not None and freq not in self._heard_hz:
             # replaced whole: fits read it on the main thread
             self._heard_hz = self._heard_hz | {freq}
@@ -915,44 +940,50 @@ class P25Decoder(Demodulator):
         half = _CAPTURE_USABLE * self.sample_rate
         return (center - half, center + half)
 
-    def site_channels(self) -> tuple[int, frozenset[int]] | None:
+    def site_channels(self) -> tuple[int, frozenset[int], frozenset[int]] | None:
         """The site being decoded, for its placement (DESIGN-M4c section 5; any thread): (the dial, its channels: the
-        control channel, the channels granted, and the site's imported control and voice channels when it was
-        imported); None while the dial is unknown."""
+        control channel, the Phase 1 channels granted, and the site's imported control and voice channels when it was
+        imported; the other channels granted, kept off the LO only: 12.12); None while the dial is unknown."""
         dial = self._dial()
         if dial is None:
             return None
-        channels = set(self._heard_hz)
+        channels = set(self._heard_fdma)
         cc = self._cc_hz()
         if cc is not None:
             channels.add(cc)
         state = self._state()
-        key = (self._site_sysid, self._rfss, self._site)
-        site = state.sites.get(key) if state is not None and None not in key else None  # type: ignore[arg-type]
+        rfss, site_n, sysid = self._rfss, self._site, self._site_sysid  # once (R57-4)
+        site = (
+            state.sites.get((sysid, rfss, site_n))
+            if state is not None and sysid is not None and rfss is not None and site_n is not None
+            else None
+        )
         if site is not None and site.imported:
             channels.update(site.control)
             channels.update(site.voice)
-        return dial, frozenset(channels)
+        return dial, frozenset(channels), frozenset(self._heard_hz - channels)
 
-    def fit(self) -> tuple[int, int, float, float] | None:
-        """What the panel suggests for `p25 fit` (any thread): the dial's band's channels of the site, lowest and highest,
-        the one center and the least rate that hold them all (section 5.1's need, the LO rule as the device's: `zero_if`
-        set by the stage); None while the dial is unknown."""
-        site = self.site_channels()
-        if site is None:
+    def fit(self) -> placement.Advice | None:
+        """What the panel suggests (any thread): R88-5's advice for the site at the capture's rate, on this device (its
+        `zero_if`, rates and `max_sample_rate`, set by the stage); None while the dial or the capture is unknown, and
+        when the site's channels of the band all fit the capture (checked first: the advice's placements are kept off
+        the pipeline thread's snapshots then, R95-5)."""
+        site, capture = self.site_channels(), self._capture()
+        if site is None or capture is None:
             return None
-        dial, channels = site
-        mine = [
-            f for f in channels | {dial} if placement.band_of(f) == placement.band_of(dial)
-        ] or [dial]
-        need, center = placement.need(dial, channels, self.zero_if)
-        return min(mine), max(mine), center, need
-
-    def center_for(self, rate: float, zero_if: bool) -> placement.Placed | None:
-        """`c` while P25 runs, and `p25 fit` at its rate (any thread): section 5's center for the site at `rate`; None
-        while the dial is unknown or no center holds its channel."""
-        site = self.site_channels()
-        return None if site is None else placement.center(site[0], site[1], rate, zero_if)
+        dial, channels, avoid = site
+        mine = placement.band_channels(dial, channels)
+        if mine[0] - _CHANNEL_HALF_HZ >= capture[0] and mine[-1] + _CHANNEL_HALF_HZ <= capture[1]:
+            return None
+        return placement.advise(
+            dial,
+            channels,
+            self.sample_rate,
+            self.zero_if,
+            self.device_rates,
+            self.max_sample_rate,
+            avoid,
+        )
 
     def _inside(self, frequency_hz: int | None) -> bool | None:
         capture = self._capture()
@@ -1195,17 +1226,10 @@ class P25Decoder(Demodulator):
             else None
         )
         state = self._state()
-        capture, fit = self._capture(), self.fit()
-        span = None if fit is None else (fit[0], fit[1])
-        if (
-            capture is None
-            or span is None
-            or (
-                span[0] - _CHANNEL_HALF_HZ >= capture[0]
-                and span[1] + _CHANNEL_HALF_HZ <= capture[1]
-            )
-        ):
-            fit = None  # the panel suggests `p25 fit` only when the site's channels don't all fit
+        capture, site = self._capture(), self.site_channels()
+        band = None if site is None else placement.band_channels(site[0], site[1])
+        span = None if band is None else (band[0], band[-1])
+        fit = self.fit()  # the panel suggests something only when the site's channels don't all fit
         return P25Snapshot(
             locked=0.0 <= now - self._last_message_time < 2.0,
             nac=self._nac,

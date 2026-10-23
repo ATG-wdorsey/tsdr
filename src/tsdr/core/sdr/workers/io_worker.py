@@ -253,6 +253,12 @@ class IOWorker:
                     finally:
                         self._last_apply_ts = time.perf_counter()
 
+                if (
+                    self.device_context.hold_reads
+                ):  # a recording waiting for the P25 database's load
+                    time.sleep(0.02)
+                    continue
+
                 with span("device_read"):
                     try:
                         read_bytes = (

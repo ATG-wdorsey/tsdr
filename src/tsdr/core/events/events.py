@@ -155,6 +155,9 @@ class DeviceStateChangedEvent(Event):
     device_id: str
     running: bool
     paused: bool = False
+    reason: str | None = (
+        None  # why it was paused or resumed, when not by the user ("p25_database": DESIGN-M4c 12.15b)
+    )
 
 
 @dataclass(frozen=True)

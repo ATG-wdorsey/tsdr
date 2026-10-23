@@ -71,7 +71,10 @@ class DemodulatorStage:
         # (P25 following calls).
         if context.device_context is not None:
             self._demodulator.radio = context.device_context.device_id
-            self._demodulator.zero_if = context.device_context.device.capabilities.zero_if
+            caps = context.device_context.device.capabilities
+            self._demodulator.zero_if = caps.zero_if
+            self._demodulator.device_rates = caps.sample_rates
+            self._demodulator.max_sample_rate = context.device_context.config.max_sample_rate
             self._demodulator.set_tuned_frequency(
                 int(context.device_context.config.tuned_frequency)
             )

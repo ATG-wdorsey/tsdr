@@ -2,6 +2,7 @@ import logging
 import signal
 import sys
 import threading
+import time
 from argparse import Namespace
 
 import tsdr.tui.commands  # noqa: F401  # trigger command self-registration
@@ -20,6 +21,7 @@ from tsdr.core.preferences import load_preferences
 from tsdr.core.sdr.engine import SDREngine
 from tsdr.radio.decoders.p25 import activity_log
 from tsdr.radio.decoders.p25 import store as p25store
+from tsdr.radio.decoders.p25 import systems as p25systems
 from tsdr.tui.commands.base import Command
 from tsdr.tui.commands.registry import COMMANDS, execute
 from tsdr.tui.events.prefs_sync import PREFS_FIELDS, flush_prefs
@@ -114,6 +116,16 @@ def _subscribe_events(engine: SDREngine) -> None:
     bus.subscribe(DecoderOutputEvent, _on_decoder_output)
 
 
+P25_LOAD_WAIT_S = 60.0
+
+
+def _wait_for_p25_load() -> None:
+    """A script's next line waits for the P25 database's load (DESIGN-M4c 12.15c), at most P25_LOAD_WAIT_S."""
+    deadline = time.monotonic() + P25_LOAD_WAIT_S
+    while not p25systems.ready() and time.monotonic() < deadline and not _shutdown.is_set():
+        _shutdown.wait(0.05)
+
+
 def _run_line(line: str) -> None:
     line = line.strip()
     if not line:
@@ -125,6 +137,7 @@ def _run_line(line: str) -> None:
 
 def _stdin_loop() -> None:
     for raw in sys.stdin:
+        _wait_for_p25_load()  # a piped script's lines too (DESIGN-M4c 12.15d)
         _run_line(raw)
         if _shutdown.is_set():
             return
@@ -159,6 +172,7 @@ def run_headless(startup_commands: list[str]) -> int:
     signal.signal(signal.SIGTERM, _on_signal)
 
     for line in startup_commands:
+        _wait_for_p25_load()
         _run_line(line)
         if _shutdown.is_set():
             break

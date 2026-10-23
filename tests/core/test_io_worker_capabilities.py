@@ -75,6 +75,9 @@ def _drive_worker(device, event_bus, run_for_s: float = 0.4) -> list:
     device_context.sample_queue = sample_queue
     device_context.total_samples_read = 0
     device_context.dropped_samples = 0
+    device_context.hold_reads = (
+        False  # the real context's default (a recording waiting for P25's load)
+    )
 
     worker = IOWorker(device_context)
     worker.sample_format = SampleFormat.UINT8_IQ
