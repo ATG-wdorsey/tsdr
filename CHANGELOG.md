@@ -37,6 +37,8 @@ Work on the trunk since 0.5.0, for the next release.
     units, in one transaction); a system's name from a sites import in the panel's header. The P25 database is used
     only with P25 on the device (`D 5` first); while it loads, about a second when P25 first starts, the radio running
     P25 is paused and changes are refused (startup and headless commands wait for it).
+  - `tools/rr_page_to_csv.py` (in the repository, not installed): a RadioReference trunked-system page saved as PDF to the
+    sites and talkgroups CSVs `p25 import` reads (the system's name on every site row), and four more files.
   - the panel's systems view: every system known, by name, with its sites, talkgroups, units, NACs and when it was
     last heard; `Enter` opens a system's sites (with what this radio would hold of each at its rate) and chooses a
     site, `Delete` deletes a site or a system (`y` confirms), `Escape` goes back.

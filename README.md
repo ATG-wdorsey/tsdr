@@ -486,11 +486,22 @@ refused, naming its line, and nothing is imported. Importing a system's sites ag
 gave (a site no longer in the file loses it) and keeps what was heard. The imported sites' NACs name their system in the
 talkgroups view before its broadcasts do.
 
+**From a RadioReference page:** save a trunked system's page from Firefox or Chrome as PDF (Print, Save to PDF or Save
+as PDF; the page prints on A3 whatever paper is chosen), then run the helper in tsdr's repository, `python3
+tools/rr_page_to_csv.py <page.pdf> <folder> [<prefix>]` (it needs `pdftotext`, from poppler-utils). It writes the
+system's sites (with its name) and talkgroups as `<prefix>_sites.csv` and `<prefix>_talkgroups.csv` for `p25 import`,
+and four files for you: the system, every site frequency, a capture plan per site and band, and the talkgroup
+categories' notes. It reads the page by its layout, so a page it doesn't recognize is refused, saying so; check its
+counts against the page: when something doesn't add up (a site's frequencies against the page's count) it lists it and
+exits with status 1. The helper isn't part of tsdr's package: RadioReference's layout changes on its own schedule.
+
 **Choosing a site, deleting a system:** `p25 sites [<system>]` lists a system's sites, heard and imported (the system
 heard when none is named; a system by its name or `<WACN>-<SYSID>`). `p25 site <system> <site>` (the site by
 `<RFSS>-<site>` or its number) puts the dial on the site's control channel (the one heard within the last 24 hours, else
 the first imported, else the one heard longer ago) and centers the capture on the site as `c` does, at the rate as it
-is. `p25 system delete <system>` says what deleting it would remove: its sites, talkgroups and units, with their names
+is. A site never heard is tuned to the first control channel its import lists, which may be an alternate the site isn't
+using; tsdr doesn't search the others yet, but once the site's broadcasts are heard (on any of them), its control
+channel is the one used. `p25 system delete <system>` says what deleting it would remove: its sites, talkgroups and units, with their names
 and choices; with `--yes` it removes them, at once and from `p25.sqlite3` in one transaction. The database opens when
 P25 is first turned on, so every `p25` command that uses it needs P25 on the device (`D 5`) first. While it loads (about
 a second), the radios running P25 are paused (an IQ file's playback waits) and changes are refused (try again once it's
