@@ -2,7 +2,8 @@
 
 ## Overview
 
-TSDR is a Textual TUI for Software Defined Radio with a command-line interface. It provides real-time spectrum visualization, waterfall display, and audio demodulation.
+TSDR is a Textual TUI for Software Defined Radio with a command-line interface. It provides real-time spectrum
+visualization, waterfall display, and audio demodulation.
 
 ## Design
 
@@ -16,7 +17,8 @@ src/tsdr/
 ├── core/
 │   ├── events/       - EventBus pub-sub system for decoupled communication
 │   ├── sdr/          - SDR runtime: engine, config, workers, pipeline, audio
-│   ├── directory/    - Public receiver directories (SpyServer + KiwiSDR): pydantic-validated parse, shared PublicDevice model, favorites store, offline geo lookup
+│   ├── directory/    - Public receiver directories (SpyServer + KiwiSDR): pydantic-validated parse, shared
+│   │                   PublicDevice model, favorites store, offline geo lookup
 │   ├── http.py       - Shared httpx client + size-capped GET (reuse for any HTTP; raises HttpError)
 │   └── workers.py    - Generic worker thread framework
 ├── devices/          - Hardware abstraction: SDR device drivers and factory
@@ -42,8 +44,10 @@ src/tsdr/
 
 - **SDREngine**: Coordinator managing devices, pipelines, and audio output
 - **SDRConfig**: Engine-global immutable config (display, audio). Lives on `SDREngine.config`.
-- **DeviceConfig**: Per-device immutable config (tuned/center frequency, tuning mode, gain, sample rate, spectrum view). Lives on `SDRDeviceContext.config`.
-- **SDRDeviceContext**: Per-device state including config, pipelines, workers, and queues. Config access is thread-safe via a lock-protected property.
+- **DeviceConfig**: Per-device immutable config (tuned/center frequency, tuning mode, gain, sample rate, spectrum view).
+  Lives on `SDRDeviceContext.config`.
+- **SDRDeviceContext**: Per-device state including config, pipelines, workers, and queues. Config access is thread-safe
+  via a lock-protected property.
 
 All inter-thread data is immutable (frozen dataclasses) for performance—no locks on the hot path.
 
@@ -188,19 +192,26 @@ logged at DEBUG as `ui_store_mutation`. Reconciler diffs log as
 
 ## Command System
 
-Commands extend the `Command` ABC from `tui/commands/base.py`. Required: `description` (property) and `run(args) -> str`. Optional: `configure(parser)` to add argparse arguments, and `complete(tokens, prefix, *, flag=None, subcommand=None) -> list[Completion]` for dynamic completions (positional values, flag values, or subcommand-scoped completions).
+Commands extend the `Command` ABC from `tui/commands/base.py`. Required: `description` (property) and
+`run(args) -> str`. Optional: `configure(parser)` to add argparse arguments, and
+`complete(tokens, prefix, *, flag=None, subcommand=None) -> list[Completion]` for dynamic completions (positional
+values, flag values, or subcommand-scoped completions).
 
 `CommandParser` wraps argparse and raises `CommandExit` instead of calling `sys.exit()`, keeping errors in-app.
 
-`tui/commands/registry.py` exposes a module-level `COMMANDS: dict[str, Command]`, `register(name, command)`, and `execute(input_line)` which shlex-splits the line and dispatches to the matching command's `Command.execute(argv)`. Autocomplete uses fuzzy subsequence matching with priority for exact / prefix matches.
+`tui/commands/registry.py` exposes a module-level `COMMANDS: dict[str, Command]`, `register(name, command)`, and
+`execute(input_line)` which shlex-splits the line and dispatches to the matching command's `Command.execute(argv)`.
+Autocomplete uses fuzzy subsequence matching with priority for exact / prefix matches.
 
 Commands are organized by domain:
 - `tui/commands/builtin/` — echo, exit, help, paths, time, trace
-- `tui/commands/sdr/` — add, bandplan, config, dab, demod, frequency, list, memory, pipeline, record, remove, soapy, squelch, start, stop, use
+- `tui/commands/sdr/` — add, bandplan, config, dab, demod, frequency, list, memory, pipeline, record, remove, soapy,
+  squelch, start, stop, use
 - `tui/commands/audio/` — audio
 
 Adding a new command:
-1. Create a class extending `Command` with at minimum `description` and `run()`. Add `configure()` if it takes arguments and `complete()` for dynamic completions.
+1. Create a class extending `Command` with at minimum `description` and `run()`. Add `configure()` if it takes arguments
+   and `complete()` for dynamic completions.
 2. Register it in `tui/commands/registry.py` with `register("name", MyCommand())`.
 
 ## Runtime Configuration (`config`)
@@ -208,27 +219,34 @@ Adding a new command:
 The engine exposes two entrypoints, one per config layer:
 
 - `SDREngine.update_global_config(**changes)` — `SDRConfig` (engine-wide: display, audio).
-- `SDREngine.update_device_config(device_id, **changes)` — `DeviceConfig` (per-device: frequency, gain, sample rate, pipelines).
+- `SDREngine.update_device_config(device_id, **changes)` — `DeviceConfig` (per-device: frequency, gain, sample rate,
+  pipelines).
 
 Device config flow (`update_device_config`):
-1. Engine validates frequencies against capabilities and derives `center_frequency` from the dial (see Tuning (VFO)), then delegates to `SDRDeviceContext.update_config(**changes)`.
+1. Engine validates frequencies against capabilities and derives `center_frequency` from the dial (see Tuning (VFO)),
+   then delegates to `SDRDeviceContext.update_config(**changes)`.
 2. Context builds `new_config = old.with_changes(**changes)`, calls `validate()`, swaps the reference under a lock.
-3. If `pipelines` changed, context re-materializes pipeline stages (reusing instances at matching positions to preserve state).
-4. Context puts `new_config` on `control_queue` (I/O worker, hardware reconfig) and `pipeline_control_queue` (pipeline worker, stages get `on_config_change()`).
+3. If `pipelines` changed, context re-materializes pipeline stages (reusing instances at matching positions to preserve
+   state).
+4. Context puts `new_config` on `control_queue` (I/O worker, hardware reconfig) and `pipeline_control_queue` (pipeline
+   worker, stages get `on_config_change()`).
 5. Engine publishes `ConfigChangedEvent` for UI subscribers.
 
 Global config flow (`update_global_config`):
 1. Engine builds `self.config = self.config.with_changes(**changes)` and calls `validate()`.
 2. Engine notifies audio workers synchronously via `worker.on_config_change(self.config)`.
-3. For each device: engine publishes `ConfigChangedEvent` and calls `context.notify_global_config_change(self.config)`, which puts the new `SDRConfig` on `pipeline_control_queue` only (no I/O worker, no hardware impact).
+3. For each device: engine publishes `ConfigChangedEvent` and calls `context.notify_global_config_change(self.config)`,
+   which puts the new `SDRConfig` on `pipeline_control_queue` only (no I/O worker, no hardware impact).
 
 Adding a configurable parameter:
 1. Add field to `SDRConfig` (global) or `DeviceConfig` (per-device).
 2. Add field to `GlobalConfigChanges` or `DeviceConfigChanges` TypedDict (these drive `**changes` typing).
-3. Implement `on_config_change()` in relevant stage(s) — check the config type with `isinstance()` since pipeline stages receive both `SDRConfig` and `DeviceConfig`.
+3. Implement `on_config_change()` in relevant stage(s) — check the config type with `isinstance()` since pipeline stages
+   receive both `SDRConfig` and `DeviceConfig`.
 4. Add CLI argument parsing in the relevant command.
 5. Call `engine.update_global_config()` or `engine.update_device_config(device_id, ...)` from the command.
-6. If the field should persist: add it to `PersistedDevice` (`core/devices.py`), `_DEVICE_CONFIG_FIELDS`, and the fields dict in `_build_persisted_device` (`core/preferences.py`).
+6. If the field should persist: add it to `PersistedDevice` (`core/devices.py`), `_DEVICE_CONFIG_FIELDS`, and the fields
+   dict in `_build_persisted_device` (`core/preferences.py`).
 
 ## Pause
 
@@ -245,7 +263,8 @@ spectrum, tuner digits and memory recall ignore clicks (`tui/pause.py`).
 
 ## Pipeline Architecture
 
-Each device owns multiple peer pipelines via `SDRDeviceContext.pipelines: dict[str, ProcessingPipeline]`. Default composition (see `DEFAULT_PIPELINES` in `core/sdr/config.py` and `SDREngine.set_audio_demod`):
+Each device owns multiple peer pipelines via `SDRDeviceContext.pipelines: dict[str, ProcessingPipeline]`. Default
+composition (see `DEFAULT_PIPELINES` in `core/sdr/config.py` and `SDREngine.set_audio_demod`):
 
 ```
 SDRDeviceContext.pipelines
@@ -253,7 +272,11 @@ SDRDeviceContext.pipelines
     "audio"         → FrequencyShift → Demodulator → Denoiser → EventEmitter   (added on demod)
 ```
 
-The audio pipeline is created on demand when an audio demodulator is selected; its stage tuple is constant. `FrequencyShift` steers the tuned channel to baseband: its offset is derived per batch as `batch.center_frequency - config.tuned_frequency` (0 = passthrough), so a hardware retune that lags the dial is compensated automatically. Channel filtering and decimation happen *inside* the demodulator class (e.g. `WidebandFMDemodulator._setup_channel_filter`), not as separate stages.
+The audio pipeline is created on demand when an audio demodulator is selected; its stage tuple is constant.
+`FrequencyShift` steers the tuned channel to baseband: its offset is derived per batch as
+`batch.center_frequency - config.tuned_frequency` (0 = passthrough), so a hardware retune that lags the dial is
+compensated automatically. Channel filtering and decimation happen *inside* the demodulator class (e.g.
+`WidebandFMDemodulator._setup_channel_filter`), not as separate stages.
 
 All pipelines receive the same input data and execute independently. No parent/child nesting.
 
@@ -305,9 +328,9 @@ the dial on it. `DeviceConfig.search` (`SearchConfig` in `core/sdr/search.py`;
 None = off) holds a run: range, step (the tuning step), trigger, hold time, max
 dwell, lockouts; the step is never finer than `search_step_floor` (1 kHz, at
 least an FFT bin: cost and resolution) nor coarser than the channel (`grid_step`: the
-mode's automatic step instead; channels are measured one channel wide at the grid points); the edges (`{`/`}`, `--low/--high`) and an explicit trigger
-are remembered per device for the session. `SearchStage` in the visualization pipeline measures every
-step-grid channel's in-channel power from the FFT stage's unaveraged
+mode's automatic step instead; channels are measured one channel wide at the grid points); the edges (`{`/`}`,
+`--low/--high`) and an explicit trigger are remembered per device for the session. `SearchStage` in the visualization
+pipeline measures every step-grid channel's in-channel power from the FFT stage's unaveraged
 `instant_spectrum` (dBFS, the squelch's units: summed bins over the window's
 noise bandwidth), `SearchController` decides, and jumps go out as
 `SearchTuneEvent`, which the engine applies with `from_search=True`, as it
@@ -333,8 +356,8 @@ opening at the line and closing `LEVEL_HYSTERESIS_DB` (1 dB) under it. SEARCH ne
 starting it selects free tuning, it skips channels within the LO offset of the
 LO, the engine drops a jump that would recenter, and any other dial move, a
 recenter, a sample rate change, center tuning, a non-narrowband demodulator,
-turning the squelch off or stopping the device stops it. The spectrum shades the range. Starting, stopping and lockouts live in `core/search_control.py`;
-lasting lockouts are memories tagged `lockout` (the engine follows
+turning the squelch off or stopping the device stops it. The spectrum shades the range. Starting, stopping and lockouts
+live in `core/search_control.py`; lasting lockouts are memories tagged `lockout` (the engine follows
 `MemoriesChangedEvent`).
 
 VSQ, the voice squelch (`core/sdr/voice_squelch.py`; `SearchConfig.voice_squelch`,
@@ -394,10 +417,10 @@ free tuning mode — in center mode the view always centers on the dial. `core/s
 `full_view_range`, `view_range`, `adjusted_span`, `anchored_center`) is the single clamp point used by widgets,
 gestures, and the I/O worker. The engine applies the view's two rules to every change: a new span in a panned
 view keeps the dial where it is on the screen while it is in view (`anchored_center`, on the view with the
-change's other parts applied; a center given with the span wins), and the full band has no pan (`spectrum_center` cleared whenever a change leaves the view at the full
-band, a view as wide as the band being the full band; a saved full band loads without one). Widgets render the view by cropping the latest
-FFT event into it (`project_spectrum` in `tui/widgets/dsp_utils.py`), so
-zoom/pan/retune move the window instantly and data catches up — never the
+change's other parts applied; a center given with the span wins), and the full band has no pan (`spectrum_center`
+cleared whenever a change leaves the view at the full band, a view as wide as the band being the full band; a saved full
+band loads without one). Widgets render the view by cropping the latest FFT event into it (`project_spectrum` in
+`tui/widgets/dsp_utils.py`), so zoom/pan/retune move the window instantly and data catches up — never the
 reverse. There is no display-side zoom state and no DSP decimation for zoom;
 real resolution comes from per-device `fft_size`.
 
@@ -414,7 +437,8 @@ devices the displayable band is `capabilities.frequency_range`, not
 
 Stages can be listed, added, or removed dynamically at runtime via the `pipeline` command.
 
-Available stages: `agc`, `demodulator`, `event_emitter`, `fft`, `frequency_shift`, `record`, `search` (see `StageType` in `core/sdr/config.py`).
+Available stages: `agc`, `demodulator`, `event_emitter`, `fft`, `frequency_shift`, `record`, `search` (see `StageType`
+in `core/sdr/config.py`).
 
 ## Demodulators
 
@@ -423,9 +447,15 @@ Available stages: `agc`, `demodulator`, `event_emitter`, `fft`, `frequency_shift
 - **AM**: Envelope detection with DC blocker, AGC, audio LPF, squelch
 - **USB/LSB**: Single sideband via shift-LPF-unshift (rejects opposite sideband)
 - **CW**: Morse code with explicit BFO; Morse text decoder runs alongside audio output
-- **DMR**: both timeslots decoded; `DemodSpec.dmr_slot` picks what is heard (auto: the first call keeps the audio; TS1; TS2; both, TS1 left and TS2 right), `t` / `T` or `demod dmr --slot`. Bursts taken by timing must carry the locked signal's color code (counted per lock: co-channel repeaters); a radio's own bursts (MS syncs: direct mode, a repeater's input) have no CACH and take the slot alternation; the slicer's center and outer level are measured from each sync
+- **DMR**: both timeslots decoded; `DemodSpec.dmr_slot` picks what is heard (auto: the first call keeps the audio; TS1;
+  TS2; both, TS1 left and TS2 right), `t` / `T` or `demod dmr --slot`. Bursts taken by timing must carry the locked
+  signal's color code (counted per lock: co-channel repeaters); a radio's own bursts (MS syncs: direct mode, a
+  repeater's input) have no CACH and take the slot alternation; the slicer's center and outer level are measured from
+  each sync
 
-Audio decoded from a digital codec (DMR, TETRA, DAB: `Demodulator.CODEC_AUDIO`, `AudioBatch.codec`) is never denoised: it holds no receiver noise for RNNoise (trained on speech under additive noise) to take off, and a codec's artifacts are not what it learned.
+Audio decoded from a digital codec (DMR, TETRA, DAB: `Demodulator.CODEC_AUDIO`, `AudioBatch.codec`) is never denoised:
+it holds no receiver noise for RNNoise (trained on speech under additive noise) to take off, and a codec's artifacts are
+not what it learned.
 
 Audio decoders (`radio/audio_decoders.py`: SSTV) ride on a mode instead of replacing it (the
 owner's rule: picking a decoder doesn't change the mode; only decoders that define their own
@@ -451,13 +481,19 @@ syncs are missing (searched only after the picture's start, so it can't begin ag
 own). The lines without a sync at its end are cleared (fewer than ten left: no picture), and
 `look_again` resumes looking over the audio from there.
 
-All demodulators inherit from `radio/demodulators/__init__.py:Demodulator`. The base class owns the `_audio_batches` buffer and provides `_emit_audio(samples, sample_rate, timestamp, *, stereo=False)` and `get_audio()`. Subclass `__init__` must call `super().__init__()`; subclass `reset()` should call `super().reset()` to clear the buffer.
+All demodulators inherit from `radio/demodulators/__init__.py:Demodulator`. The base class owns the `_audio_batches`
+buffer and provides `_emit_audio(samples, sample_rate, timestamp, *, stereo=False)` and `get_audio()`. Subclass
+`__init__` must call `super().__init__()`; subclass `reset()` should call `super().reset()` to clear the buffer.
 
 ## Testing
 
-Tests use real recorded IQ samples stored as `.cu8.zst` in `tests/samples/`. All tests load data via `load_iq()` from `core.sdr.io`, which handles decompression and format conversion to complex64 transparently. The `conftest.py` `run_pipeline` fixture runs IQ files through the full engine pipeline for end-to-end tests.
+Tests use real recorded IQ samples stored as `.cu8.zst` in `tests/samples/`. All tests load data via `load_iq()` from
+`core.sdr.io`, which handles decompression and format conversion to complex64 transparently. The `conftest.py`
+`run_pipeline` fixture runs IQ files through the full engine pipeline for end-to-end tests.
 
-Tests cover DSP primitives (CostasLoop, MuellerMuller, FMDiscriminator), decoder correctness (RDS group decoding, FLEX sync/BCH/frame decode), demodulator output (WFM stereo detection), and signal processing diagnostics (chunk boundary artifacts, AGC behavior, resampling edge effects).
+Tests cover DSP primitives (CostasLoop, MuellerMuller, FMDiscriminator), decoder correctness (RDS group decoding, FLEX
+sync/BCH/frame decode), demodulator output (WFM stereo detection), and signal processing diagnostics (chunk boundary
+artifacts, AGC behavior, resampling edge effects).
 
 **Scope.** Regression tests are a judgment call, for critical or frequently called code: DSP, demodulators,
 decoders end to end on recordings, the engine and its workers, device data paths, persistence, SEARCH's
@@ -467,61 +503,105 @@ scaffolding: once it decodes its recording end to end, keep that test and the FE
 vectors. Decode a recording once per module (a module-scoped fixture) and assert on the result. Lab instruments
 are never part of the suite.
 
-DSP building blocks in `radio.dsp` (CostasLoop, MuellerMuller, FMDiscriminator) are shared across decoders. New decoders should reuse these rather than reimplementing timing recovery, carrier tracking, or FM discrimination.
+DSP building blocks in `radio.dsp` (CostasLoop, MuellerMuller, FMDiscriminator) are shared across decoders. New decoders
+should reuse these rather than reimplementing timing recovery, carrier tracking, or FM discrimination.
 
 ## Developing Decoders
 
-Start by recording a sample of the target signal with the in-app `record` command — you need a known-good recording that contains the data you want to decode. Sample files live in `tests/samples/` (gitignored, `.cu8.zst`).
+Start by recording a sample of the target signal with the in-app `record` command — you need a known-good recording that
+contains the data you want to decode. Sample files live in `tests/samples/` (gitignored, `.cu8.zst`).
 
-Write tests against this sample that validate each stage of the decoder pipeline (e.g. FM demod produces expected symbol distribution, sync words are detected, frames decode correctly). Tests are the primary verification tool since the TUI cannot be tested by the agent.
+Write tests against this sample that validate each stage of the decoder pipeline (e.g. FM demod produces expected symbol
+distribution, sync words are detected, frames decode correctly). Tests are the primary verification tool since the TUI
+cannot be tested by the agent.
 
-Decoder development is empirical and iterative. Build the pipeline in stages — decimation, demodulation, symbol recovery, sync detection, frame parsing — verifying each stage with tests before moving to the next. DSP parameters (filter cutoffs, timing gains, AGC constants) often need tuning against real signals, so expect to experiment and adjust based on test output.
+Decoder development is empirical and iterative. Build the pipeline in stages — decimation, demodulation, symbol
+recovery, sync detection, frame parsing — verifying each stage with tests before moving to the next. DSP parameters
+(filter cutoffs, timing gains, AGC constants) often need tuning against real signals, so expect to experiment and adjust
+based on test output.
 
-A sample file is a hard prerequisite — do not write decoder code until it exists. Implement one stage at a time, testing against the real sample before moving to the next.
+A sample file is a hard prerequisite — do not write decoder code until it exists. Implement one stage at a time, testing
+against the real sample before moving to the next.
 
-**I/Q and sign conventions**: PSK demodulators require careful attention to real/imaginary mapping and sign conventions. The mapping from complex symbols to soft bits (which component is I vs Q, and the sign of each) is coupled to downstream processing — constellation labeling, differential encoding direction, Viterbi polynomial convention (standard vs bit-reversed), and bit ordering all interact. A wrong convention can appear to work under high redundancy but fail when the code rate drops. Always cross-reference multiple working implementations and verify end-to-end at the lowest code rate the system must support.
+**I/Q and sign conventions**: PSK demodulators require careful attention to real/imaginary mapping and sign conventions.
+The mapping from complex symbols to soft bits (which component is I vs Q, and the sign of each) is coupled to downstream
+processing — constellation labeling, differential encoding direction, Viterbi polynomial convention (standard vs
+bit-reversed), and bit ordering all interact. A wrong convention can appear to work under high redundancy but fail when
+the code rate drops. Always cross-reference multiple working implementations and verify end-to-end at the lowest code
+rate the system must support.
 
 ## DSP Performance
 
 ### Numba kernels (`radio.dsp/_kernels.py`)
 
-All hot-path DSP primitives live in `_kernels.py` as `@nb.njit(cache=True)` functions. Use `fastmath=True` only when the algorithm tolerates relaxed floating-point semantics (filters, discriminators -- not CRC/sync).
+All hot-path DSP primitives live in `_kernels.py` as `@nb.njit(cache=True)` functions. Use `fastmath=True` only when the
+algorithm tolerates relaxed floating-point semantics (filters, discriminators -- not CRC/sync).
 
-**Warm-up:** a kernel compiles on its first call and numba keeps it in its disk cache, which an install invalidates. `tsdr/warmup.py` calls every kernel with the argument types tsdr gives it (a read-only array is a type of its own: a device's bytes give one), in a process of its own (`start_if_needed`, from `main()`: the first start after an install, about 26 s of one core at the lowest priority), so no first use stalls tsdr's threads (the first DMR call took 4 s). A new kernel gets `cache=True` and a call there.
+**Warm-up:** a kernel compiles on its first call and numba keeps it in its disk cache, which an install invalidates.
+`tsdr/warmup.py` calls every kernel with the argument types tsdr gives it (a read-only array is a type of its own: a
+device's bytes give one), in a process of its own (`start_if_needed`, from `main()`: the first start after an install,
+about 26 s of one core at the lowest priority), so no first use stalls tsdr's threads (the first DMR call took 4 s). A
+new kernel gets `cache=True` and a call there.
 
-**Vectorization:** index inner loops from 0 over a slice (`seg = buf[base : base + k]`, then `seg[j]`). With `buf[base + j]` numba can't prove the index is non-negative, and the wraparound check it adds to every load stops LLVM from vectorizing the loop (14x slower in the decimating FIR).
+**Vectorization:** index inner loops from 0 over a slice (`seg = buf[base : base + k]`, then `seg[j]`). With
+`buf[base + j]` numba can't prove the index is non-negative, and the wraparound check it adds to every load stops LLVM
+from vectorizing the loop (14x slower in the decimating FIR).
 
 **When to use numba:**
-- Inherently scalar algorithms with loop-carried state: PLL, FM discriminator, CRC, symbol timing recovery (Mueller-Muller), carrier tracking (Costas loop)
-- Fused single-pass kernels that eliminate multiple numpy intermediate arrays on small-to-medium data (< ~4K elements): IQ conversion, frequency shifting, IQ metrics
+- Inherently scalar algorithms with loop-carried state: PLL, FM discriminator, CRC, symbol timing recovery
+  (Mueller-Muller), carrier tracking (Costas loop)
+- Fused single-pass kernels that eliminate multiple numpy intermediate arrays on small-to-medium data (< ~4K elements):
+  IQ conversion, frequency shifting, IQ metrics
 - Decimating FIR filters where skipping outputs saves significant compute (decimation factor > 1)
 
 **When to use numpy instead:**
-- Bulk element-wise operations on large arrays (> ~4K elements): windowing, FFT power spectrum, `np.log10`, `np.mean`, `np.std`. Numpy uses AVX/SIMD intrinsics that process 4-8 elements per cycle; a numba scalar loop cannot compete.
+- Bulk element-wise operations on large arrays (> ~4K elements): windowing, FFT power spectrum, `np.log10`, `np.mean`,
+  `np.std`. Numpy uses AVX/SIMD intrinsics that process 4-8 elements per cycle; a numba scalar loop cannot compete.
 - Operations with optimized BLAS/LAPACK implementations
 
 **dtype conventions:**
-- Hot-path audio/filter data: `float32`. Never promote to `float64` unless numerical stability requires it (high-order IIR filters).
-- IQ data: `complex64`. Avoid Python `1j` literal in array expressions -- it is `complex128` and promotes the entire result. Use `np.complex64(1j)` or numba kernels that construct complex64 directly.
+- Hot-path audio/filter data: `float32`. Never promote to `float64` unless numerical stability requires it (high-order
+  IIR filters).
+- IQ data: `complex64`. Avoid Python `1j` literal in array expressions -- it is `complex128` and promotes the entire
+  result. Use `np.complex64(1j)` or numba kernels that construct complex64 directly.
 - Numba kernel outputs: always specify dtype explicitly (`np.empty(n, dtype=np.float32)`).
 
 ### Streaming filter classes
 
 All have a `process(x) -> y` method and a `reset()` method, with state persisting across calls.
 
-- **`StreamingFilter`**: Wraps `_lfilter_fir_f32` (FIR, Direct Form II Transposed) or `_lfilter_iir` / `_lfilter_iir_f32` (IIR). Best for non-decimating filters -- no buffer copy overhead, state updated in-place. Use `dtype=np.float32` for IIR filters that don't need float64 precision (de-emphasis, AGC).
+- **`StreamingFilter`**: Wraps `_lfilter_fir_f32` (FIR, Direct Form II Transposed) or `_lfilter_iir` /
+  `_lfilter_iir_f32` (IIR). Best for non-decimating filters -- no buffer copy overhead, state updated in-place. Use
+  `dtype=np.float32` for IIR filters that don't need float64 precision (de-emphasis, AGC).
 
-- **`StreamingDecimFilter`**: Wraps `fir_decim_f32_into` / `fir_decim_c64_split_into` (FIR, Direct Form I with pre-allocated scratch buffers). Best for decimating filters (`m > 1`) -- computes only the decimated outputs. Pre-allocates padded scratch and output buffers to avoid per-call allocation. **Do not use with `m=1`** -- the padded buffer copy overhead makes it slower than `StreamingFilter` for the non-decimating case.
+- **`StreamingDecimFilter`**: Wraps `fir_decim_f32_into` / `fir_decim_c64_split_into` (FIR, Direct Form I with
+  pre-allocated scratch buffers). Best for decimating filters (`m > 1`) -- computes only the decimated outputs.
+  Pre-allocates padded scratch and output buffers to avoid per-call allocation. **Do not use with `m=1`** -- the padded
+  buffer copy overhead makes it slower than `StreamingFilter` for the non-decimating case.
 
-- **`MultistageDecimator`** (`radio/dsp/decimator.py`): decimation by a large factor (capture rate to audio rate) as a cascade of `StreamingDecimFilter` stages, planned for the fewest multiply-accumulates (Crochiere and Rabiner), each stopping only what would fold into the final passband (at least 80 dB). Use it instead of a single `StreamingDecimFilter` whenever the factor is more than about 10: one short filter cannot stop signals near multiples of the output rate, which then fold onto the channel. Choose the factor with `smooth_decimation` so it splits into small stages. It is not a channel filter: it passes everything up to the output Nyquist (the passband only sets where aliases are kept out), so follow it with an FIR at the output rate that cuts at the channel width.
+- **`MultistageDecimator`** (`radio/dsp/decimator.py`): decimation by a large factor (capture rate to audio rate) as a
+  cascade of `StreamingDecimFilter` stages, planned for the fewest multiply-accumulates (Crochiere and Rabiner), each
+  stopping only what would fold into the final passband (at least 80 dB). Use it instead of a single
+  `StreamingDecimFilter` whenever the factor is more than about 10: one short filter cannot stop signals near multiples
+  of the output rate, which then fold onto the channel. Choose the factor with `smooth_decimation` so it splits into
+  small stages. It is not a channel filter: it passes everything up to the output Nyquist (the passband only sets where
+  aliases are kept out), so follow it with an FIR at the output rate that cuts at the channel width.
 
-- **`StreamingPolyphaseResampler`**: Rational resampling (up/down) via polyphase decomposition. `process` takes float32 `(n, channels)`; `process_iq` takes complex64 IQ (one stream per instance). Each branch is stored reversed, because the kernel walks its window oldest first and the branch's first tap belongs to the newest sample.
+- **`StreamingPolyphaseResampler`**: Rational resampling (up/down) via polyphase decomposition. `process` takes float32
+  `(n, channels)`; `process_iq` takes complex64 IQ (one stream per instance). Each branch is stored reversed, because
+  the kernel walks its window oldest first and the branch's first tap belongs to the newest sample.
 
-- **`IQRateConverter`** (`radio/dsp/rate_converter.py`): complex IQ from the capture rate to the exact rate a decoder is written for (ADS-B 2.4 MS/s, DAB 2.048 MS/s): a `MultistageDecimator` by a whole factor to the lowest rate at or above the target, then a `StreamingPolyphaseResampler`. A source within 1e-4 of the target passes through; a slower one is `too_slow` (the tuner warns "Needs ≥ X").
+- **`IQRateConverter`** (`radio/dsp/rate_converter.py`): complex IQ from the capture rate to the exact rate a decoder is
+  written for (ADS-B 2.4 MS/s, DAB 2.048 MS/s): a `MultistageDecimator` by a whole factor to the lowest rate at or above
+  the target, then a `StreamingPolyphaseResampler`. A source within 1e-4 of the target passes through; a slower one is
+  `too_slow` (the tuner warns "Needs ≥ X").
 
-- **`DCBlocker`**: Single-pole IIR high-pass at a configurable cutoff (typ. 16 Hz). Wraps `_dc_blocker_f32`. Used post-envelope in AM and post-real-projection in SSB to remove DC build-up.
+- **`DCBlocker`**: Single-pole IIR high-pass at a configurable cutoff (typ. 16 Hz). Wraps `_dc_blocker_f32`. Used
+  post-envelope in AM and post-real-projection in SSB to remove DC build-up.
 
-Adjacent stateful kernels with the same `process()`/`reset()` shape but not strictly filters: `AGC` (envelope follower + gain), `SquelchGate` (power-gated mute envelope), `FMDiscriminator` (conjugate-product FM demod), `MuellerMuller` (symbol timing recovery), `CostasLoop` (carrier tracking).
+Adjacent stateful kernels with the same `process()`/`reset()` shape but not strictly filters: `AGC` (envelope follower +
+gain), `SquelchGate` (power-gated mute envelope), `FMDiscriminator` (conjugate-product FM demod), `MuellerMuller`
+(symbol timing recovery), `CostasLoop` (carrier tracking).
 
 ### Allocation discipline on hot paths
 
@@ -532,15 +612,27 @@ Adjacent stateful kernels with the same `process()`/`reset()` shape but not stri
 
 ## Error Handling
 
-Let errors crash with full tracebacks during development. Catch specific exceptions only when there's a reason to handle them.
+Let errors crash with full tracebacks during development. Catch specific exceptions only when there's a reason to handle
+them.
 
 ## Code style
 
 Use pre-commit to verify code style.
 
-Do not use broad exception clauses like `except Exception:`. Exception: when catching arbitrary errors raised by external libraries or hardware drivers (e.g. SoapySDR, rtlsdr, soundcard), narrowing is impractical because the upstream code does not document its exception types — `except Exception:` with a `# noqa: BLE001` and a justifying comment is acceptable there.
+No line of a tracked text file is longer than 120 characters: code, comments, docstrings and documents included (ruff
+formats code to 100, but a line it can't split, a long string or a pragma comment, can run past that). The pre-commit
+hook `line-length` (`scripts/check_line_length.py`) checks it and lists what is exempt: the generated `uv.lock`,
+recorded test data, two tables of numbers, Markdown table rows and a URL alone on its line.
 
-Do not use imports on function level. Do not use `# noqa: PLC0415` to circumvent this requirement. Exception: importing optional third-party dependencies that may not be installed (e.g. `SoapySDR`, `rtlsdr`) — these belong inside the function that needs them so that the absence of the package raises an `ImportError` only when the user tries to use that backend.
+Do not use broad exception clauses like `except Exception:`. Exception: when catching arbitrary errors raised by
+external libraries or hardware drivers (e.g. SoapySDR, rtlsdr, soundcard), narrowing is impractical because the upstream
+code does not document its exception types — `except Exception:` with a `# noqa: BLE001` and a justifying comment is
+acceptable there.
+
+Do not use imports on function level. Do not use `# noqa: PLC0415` to circumvent this requirement. Exception: importing
+optional third-party dependencies that may not be installed (e.g. `SoapySDR`, `rtlsdr`) — these belong inside the
+function that needs them so that the absence of the package raises an `ImportError` only when the user tries to use that
+backend.
 
 ## Comments
 
@@ -554,9 +646,12 @@ Avoid narrative comments.
 Every `logger.<level>(...)` call uses the shape `event_name field=value field=value`.
 
 - First token is a stable `snake_case_event_name` — tests and log analysis grep on it, so treat renames as breaking.
-- Fields are `key=value` pairs, space-separated. Quote values containing spaces (`changes="{'center_frequency': 1.0e8}"`). IDs and small numbers go unquoted (`device=rtl0`, `port=5556`).
-- No prose tail. If you'd write a sentence, pick a better event name (e.g. "Frequency changed, resetting demodulator" → `demodulator_reset reason=frequency_changed`).
-- Namespace event names when ambiguous: `audio_stream_opened`, `pipeline_worker_starting`, `spyserver_ready` — not bare `started` / `error`.
+- Fields are `key=value` pairs, space-separated. Quote values containing spaces
+  (`changes="{'center_frequency': 1.0e8}"`). IDs and small numbers go unquoted (`device=rtl0`, `port=5556`).
+- No prose tail. If you'd write a sentence, pick a better event name (e.g. "Frequency changed, resetting demodulator" →
+  `demodulator_reset reason=frequency_changed`).
+- Namespace event names when ambiguous: `audio_stream_opened`, `pipeline_worker_starting`, `spyserver_ready` — not bare
+  `started` / `error`.
 
 Examples:
 
@@ -571,8 +666,13 @@ event-name token across the tree.
 
 ## Time
 
-- Wall clock: `tsdr.core.clock_sync.now()` returns an NTP-corrected `datetime` when a sync server is configured, otherwise system time. Use it instead of `datetime.now()` / `time.time()` whenever the timestamp may be user- or protocol-visible (decoded message rows, slot framing, log labels). For hot paths that just need the float seconds, use `clock_sync.now_utc_seconds()` (skips the datetime allocation).
-- Capture time: every `SamplesBatch` carries `capture_utc_s` — UTC seconds since the Unix epoch at the *first* sample of the batch, populated in `io_worker` via `clock_sync.now_utc_seconds()`. Demodulators receive it as the second argument to `demodulate(iq, capture_utc_s)` and can pass it to `DecodedMessage(timestamp=...)` directly.
+- Wall clock: `tsdr.core.clock_sync.now()` returns an NTP-corrected `datetime` when a sync server is configured,
+  otherwise system time. Use it instead of `datetime.now()` / `time.time()` whenever the timestamp may be user- or
+  protocol-visible (decoded message rows, slot framing, log labels). For hot paths that just need the float seconds, use
+  `clock_sync.now_utc_seconds()` (skips the datetime allocation).
+- Capture time: every `SamplesBatch` carries `capture_utc_s` — UTC seconds since the Unix epoch at the *first* sample of
+  the batch, populated in `io_worker` via `clock_sync.now_utc_seconds()`. Demodulators receive it as the second argument
+  to `demodulate(iq, capture_utc_s)` and can pass it to `DecodedMessage(timestamp=...)` directly.
 
 ## Releases
 
@@ -589,4 +689,5 @@ uncommitted changes; a source checkout shows the version alone.
   it executes startup commands and prints events to stdout, so the agent can
   exercise demod/decoder/pipeline paths against real samples or live devices.
 - Logs: `tsdr.log` in the platformdirs user config dir (see `config_dir()` in `core/storage.py`)
-- Config dir override: set `TSDR_CONFIG_DIR` to redirect all config/log/prefs reads and writes to a scratch dir (honored by `config_dir()`). Always set it when running headless so runs don't clobber the real config.
+- Config dir override: set `TSDR_CONFIG_DIR` to redirect all config/log/prefs reads and writes to a scratch dir (honored
+  by `config_dir()`). Always set it when running headless so runs don't clobber the real config.

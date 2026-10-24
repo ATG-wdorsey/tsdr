@@ -1,4 +1,5 @@
-"""Q170 (O3): a hand-edited value in config.toml leaves its section at the defaults, and the file is kept; tsdr starts."""
+"""Q170 (O3): a hand-edited value in config.toml leaves its section at the defaults, and the file is kept; tsdr
+starts."""
 
 from __future__ import annotations
 

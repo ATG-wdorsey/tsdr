@@ -61,7 +61,10 @@ def _wait_for_state(engine: SDREngine, state: DeviceState, timeout: float = 3.0)
 def test_failed_open_ends_in_error_state(engine: SDREngine, switch: _OpenSwitch) -> None:
     states: list[bool] = []
     errors: list[str] = []
-    engine.event_bus.subscribe(DeviceStateChangedEvent, lambda e: states.append(e.running))  # type: ignore[attr-defined]
+    engine.event_bus.subscribe(
+        DeviceStateChangedEvent,
+        lambda e: states.append(e.running),  # type: ignore[attr-defined]
+    )
     engine.event_bus.subscribe(DeviceErrorEvent, lambda e: errors.append(e.error))  # type: ignore[attr-defined]
 
     engine.start_device("m")

@@ -289,8 +289,8 @@ def convert(words: list[Word], label: str) -> dict[str, Any]:
         return {"cells": {k: [] for k in range(6)}, "freqs": []}
 
     freq_re = re.compile(r"^\d{2,3}\.\d{2,5}$")
-    # The table's header printed again at the top of a page (Chrome repeats it, its sort marks with it): left out, so the
-    # line after it is the page's first.
+    # The table's header printed again at the top of a page (Chrome repeats it, its sort marks with it): left out, so
+    # the line after it is the page's first.
     body = []
     for ln in lines[head + 1 : end]:
         if [w.text for w in ln if len(w.text) > 1 or w.text.isalnum()] == names:
@@ -346,7 +346,8 @@ def convert(words: list[Word], label: str) -> dict[str, Any]:
                     cur["cells"][5].extend(
                         w for w in ws if not freq_re.match(w.text) and w.text != "CTRL"
                     )
-        # a CTRL mark follows its frequency: the nearest to its left (several frequencies share a line in the narrower layout)
+        # a CTRL mark follows its frequency: the nearest to its left (several frequencies share a line in the narrower
+        # layout)
         control = set()
         for cw in ln:
             if cw.text == "CTRL":
@@ -428,8 +429,9 @@ def convert(words: list[Word], label: str) -> dict[str, Any]:
         if category is None or tg_starts is None:
             return
         rows = [ln for ln in group_lines if ln]
-        # A row's anchor is its DEC. A line with a HEX and no DEC is a row too: either a row the layout split (its DEC on
-        # the next line) or a page-break remnant of the next row. Either way it merges with the row of the same number.
+        # A row's anchor is its DEC. A line with a HEX and no DEC is a row too: either a row the layout split (its DEC
+        # on the next line) or a page-break remnant of the next row. Either way it merges with the row of the same
+        # number.
         anchors = []
         for ln in rows:
             dec_w = next(

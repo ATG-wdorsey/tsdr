@@ -1,6 +1,7 @@
-"""P25 trunking (M4a): the decoder follows granted calls on a second channel while it keeps decoding the control channel,
-on a synthesized site in one capture (`_site.py`): the follow choices, one call at a time, the encryption rule (a followed
-talkgroup's encrypted call is looked at until its algorithm and key are known, then skipped), the capture's edges."""
+"""P25 trunking (M4a): the decoder follows granted calls on a second channel while it keeps decoding the control
+channel, on a synthesized site in one capture (`_site.py`): the follow choices, one call at a time, the encryption rule
+(a followed talkgroup's encrypted call is looked at until its algorithm and key are known, then skipped), the capture's
+edges."""
 
 import numpy as np
 import pytest

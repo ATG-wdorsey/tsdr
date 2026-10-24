@@ -104,7 +104,8 @@ def _change(
 
 
 def _notice() -> str:
-    """Once: why the user's changes aren't saved (the store's text escaped: it may hold a path or an OS error, R58-3)."""
+    """Once: why the user's changes aren't saved (the store's text escaped: it may hold a path or an OS error,
+    R58-3)."""
     store = p25store.get()
     notice = store.notice() if store is not None else None
     return f" ({escape(notice)})" if notice else ""

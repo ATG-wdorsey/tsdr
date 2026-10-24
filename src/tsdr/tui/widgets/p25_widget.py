@@ -66,8 +66,8 @@ class P25Widget(SectionPanel):
     # the focused device: a change redraws the systems view, which judges sites by it (R101-1)
     focused_device_id: reactive[str | None] = reactive(None)
 
-    # the handler's name stated (`on_p25_widget_clicked`): Textual would derive `on_p25widget_clicked` (review 53, R53-1);
-    # the lint's mypy has no Textual, so it checks the keyword against `object`
+    # the handler's name stated (`on_p25_widget_clicked`): Textual would derive `on_p25widget_clicked` (review 53,
+    # R53-1); the lint's mypy has no Textual, so it checks the keyword against `object`
     class Clicked(Message, namespace="p25_widget"):  # type: ignore[call-arg]
         """A click in the panel: it takes the keys, and the cursor goes to the row clicked, by its key (None: not on a
         row)."""
@@ -92,8 +92,8 @@ class P25Widget(SectionPanel):
     def on_mount(self) -> None:
         if self.panel_focused:
             self.set_panel_title(FOCUSED_TITLE)
-        # the systems view redrawn every half second while shown, as snapshots redraw it while the device runs: the clock
-        # (the dial's 24 hours, the ages), a paused or stopped device's last decode and the console's imports and
+        # the systems view redrawn every half second while shown, as snapshots redraw it while the device runs: the
+        # clock (the dial's 24 hours, the ages), a paused or stopped device's last decode and the console's imports and
         # deletions reach it meanwhile (R102-1)
         self._systems_timer = self.set_interval(_SYSTEMS_REDRAW_S, self._redraw_systems)
 
@@ -114,7 +114,8 @@ class P25Widget(SectionPanel):
 
     @staticmethod
     def _device_facts() -> DeviceFacts | None:
-        """The focused device as `choose_site` will find it: its rate, whether its LO shows, whether its capture moves."""
+        """The focused device as `choose_site` will find it: its rate, whether its LO shows, whether its capture
+        moves."""
         context = get_engine().get_focused_device()
         if context is None:
             return None
@@ -165,8 +166,8 @@ class P25Widget(SectionPanel):
         self._scrolled()
 
     def _scrolled(self) -> None:
-        """Its scrollbar used (a click or a drag on it, which the scrollbar keeps to itself): the panel's keys, as a click
-        off its rows (Q151)."""
+        """Its scrollbar used (a click or a drag on it, which the scrollbar keeps to itself): the panel's keys, as a
+        click off its rows (Q151)."""
         self.post_message(self.Clicked(None))
 
     def on_click(self, event: events.Click) -> None:
@@ -245,7 +246,8 @@ class P25Widget(SectionPanel):
         )
         if snap.sysid is not None:
             wacn = f"  WACN {snap.wacn:05X}" if snap.wacn is not None else ""
-            # its name from a sites import beside its key (DESIGN-M4c 12.11), after it: a cropped line keeps the key (R95-4)
+            # its name from a sites import beside its key (DESIGN-M4c 12.11), after it: a cropped line keeps the key
+            # (R95-4)
             name = self.state.system_title(self.state.system)
             lines.append(f"SYS {snap.sysid:03X}{wacn}{'  ' + escape(name) if name else ''}")
         if snap.rfss is not None and snap.site is not None:

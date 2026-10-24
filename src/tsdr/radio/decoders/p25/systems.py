@@ -203,8 +203,8 @@ def _imported(site: Site, values: SiteImported) -> Site:
     return site._replace(name=name, county=county, nac=nac, control=control, voice=voice)
 
 
-# Unit IDs that aren't units (DESIGN-M4b 3.4): none (0), and the top of the 24-bit range, kept for the infrastructure's own
-# addresses. The set is TIA-102.AABC's as recalled (the document wasn't at hand: M4b3-NOTES.md); OP25 rejects 0 and
+# Unit IDs that aren't units (DESIGN-M4b 3.4): none (0), and the top of the 24-bit range, kept for the infrastructure's
+# own addresses. The set is TIA-102.AABC's as recalled (the document wasn't at hand: M4b3-NOTES.md); OP25 rejects 0 and
 # 0xFFFFFF. Recording none of them is the safe side: a real unit there would only go unrecorded.
 NOT_UNITS_FROM = 0xFFFFFC
 
@@ -221,8 +221,8 @@ def is_unit(unit: int | None) -> bool:
 
 
 class Unit(NamedTuple):
-    """A unit (a radio) of a system (3.4; the `units` table): what the control channel and the followed calls said of it,
-    and the user's alias and watch."""
+    """A unit (a radio) of a system (3.4; the `units` table): what the control channel and the followed calls said of
+    it, and the user's alias and watch."""
 
     unit: int
     first_seen: float | None = None  # capture time; None: never heard (watched or named first)
@@ -323,8 +323,8 @@ class SystemState:
         return self.follow_default if row.follow is None else row.follow
 
     def chosen(self, group: int, talker: int | None) -> bool:
-        """A call is followed when its talkgroup is, or its talker (its own grants', its own voice's: C2) is a watched unit
-        (4.3: `chosen`)."""
+        """A call is followed when its talkgroup is, or its talker (its own grants', its own voice's: C2) is a watched
+        unit (4.3: `chosen`)."""
         return self.follows(group) or (talker is not None and talker in self._watched)
 
     def pending(self, group: int) -> bool:
@@ -438,7 +438,8 @@ class SystemState:
             return sorted(self.nacs.keys() | self._site_nacs)
 
     def uses_nac(self, nac: int) -> bool:
-        """Whether its control channels used `nac`: heard on them, or an imported site's (M4b 3.1b with DESIGN-M4c S4)."""
+        """Whether its control channels used `nac`: heard on them, or an imported site's (M4b 3.1b with DESIGN-M4c
+        S4)."""
         return nac in self.nacs or nac in self._site_nacs
 
     # --- the decoder's (pipeline thread) ---
@@ -519,9 +520,10 @@ class SystemState:
         aff_group: int | None = None,
         site: tuple[int, int] | None = None,
     ) -> None:
-        """A unit named by one of 9.1's messages (Table G row 1): heard now; `group` its talkgroup when it talks (a group
-        grant, its call's voice), `transmission` once per (call, unit), `aff_group` an accepted affiliation's talkgroup,
-        `site` (RFSS, site) an accepted affiliation's or registration's. Never 0 nor the infrastructure's addresses."""
+        """A unit named by one of 9.1's messages (Table G row 1): heard now; `group` its talkgroup when it talks (a
+        group grant, its call's voice), `transmission` once per (call, unit), `aff_group` an accepted affiliation's
+        talkgroup, `site` (RFSS, site) an accepted affiliation's or registration's. Never 0 nor the infrastructure's
+        addresses."""
         if not is_unit(unit):
             return
         assert unit is not None
@@ -639,8 +641,8 @@ class SystemState:
     def set_follow(self, group: int, on: bool) -> None:
         with self._lock:
             if not on and self.priority == group:
-                # off on the priority talkgroup clears it (Table C row 3), queued first: the file never holds an unfollowed
-                # priority (a kill between the two writes)
+                # off on the priority talkgroup clears it (Table C row 3), queued first: the file never holds an
+                # unfollowed priority (a kill between the two writes)
                 self._set_priority(None)
             row = self._rows.get(group) or Talkgroup(group)
             self._put_rows([row._replace(follow=on)])
@@ -669,8 +671,8 @@ class SystemState:
             self._op(Write("system", self.key, (self.system_row(),), True))
 
     def set_priority(self, group: int | None) -> None:
-        """The system's priority talkgroup, or none (Table C rows 8-9): the previous one is cleared; the new one's follow is
-        turned on, its row made if it has none."""
+        """The system's priority talkgroup, or none (Table C rows 8-9): the previous one is cleared; the new one's
+        follow is turned on, its row made if it has none."""
         with self._lock:
             if group is not None:
                 # always a row of its own, followed, and in the file ahead of the priority: written now even when memory
@@ -764,8 +766,8 @@ class SystemState:
             self._put_rows([row._replace(alias=alias or None)])
 
     def delete(self, groups: Iterable[int]) -> list[int]:
-        """Del (Table C row 10): the rows removed, their keys and NACs with them; a later hearing makes a new row with the
-        defaults. A pending look stays (it isn't in the row: R46-13). The talkgroups that had a row."""
+        """Del (Table C row 10): the rows removed, their keys and NACs with them; a later hearing makes a new row with
+        the defaults. A pending look stays (it isn't in the row: R46-13). The talkgroups that had a row."""
         groups = list(groups)
         with self._lock:
             if self.priority in groups:
@@ -848,8 +850,8 @@ class SystemState:
             return new, len(sites) - new, removed
 
     def delete_sites(self, keys: Iterable[tuple[int, int, int]]) -> list[tuple[int, int, int]]:
-        """Del of sites (DESIGN-M4c section 8, Table H row 5): their rows removed, heard and imported; heard again a site
-        returns as heard, re-imported as imported. One op. The keys that had a row."""
+        """Del of sites (DESIGN-M4c section 8, Table H row 5): their rows removed, heard and imported; heard again a
+        site returns as heard, re-imported as imported. One op. The keys that had a row."""
         with self._lock:
             gone = []
             for key in keys:

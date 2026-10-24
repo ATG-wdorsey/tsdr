@@ -262,7 +262,8 @@ def test_the_helper_writes_what_tsdr_imports(tmp_path, scale):
 
 
 def test_problems_are_listed_and_the_exit_status_says_so(tmp_path, capsys):
-    # a site whose frequencies don't add up to the page's count: the files written, the problem listed, exit 1 (the owner)
+    # a site whose frequencies don't add up to the page's count: the files written, the problem listed, exit 1 (the
+    # owner)
     page = _tsv(tmp_path / "page.tsv", count_1="4 · 1")
     assert helper.main([str(page), str(tmp_path / "out"), "example"]) == 1
     assert "3 frequencies (1 control) parsed, 4 (1) listed" in capsys.readouterr().out

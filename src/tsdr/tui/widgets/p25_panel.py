@@ -6,7 +6,8 @@ what a key acts on, the confirmation pending. The widget (`p25_widget.py`) rende
 - **Every key carries its system,** so an equal number on another system never takes the cursor, and a key press acts
   on the target taken when it was pressed: `a`/`n` capture the system for their `y` (D3).
 - **Tab re-anchors** the cursor on the row shown (D4).
-- **Rows fit the view's width:** columns by priority, the lowest dropped first; the cursor row in full on the detail line.
+- **Rows fit the view's width:** columns by priority, the lowest dropped first; the cursor row in full on the detail
+  line.
 """
 
 from __future__ import annotations
@@ -264,9 +265,9 @@ AnyTarget = Target | UnitTarget | SystemTarget | SiteTarget
 
 @dataclass(frozen=True)
 class DeviceFacts:
-    """The focused device as it is at a refresh (R101-1): what the systems view judges sites by, the device Enter acts on
-    (`choose_site` reads the same). Read by the widget from the engine; the decoder's snapshot isn't renewed while its
-    device is paused, and after a focus change it is the other device's until the new one's first."""
+    """The focused device as it is at a refresh (R101-1): what the systems view judges sites by, the device Enter acts
+    on (`choose_site` reads the same). Read by the widget from the engine; the decoder's snapshot isn't renewed while
+    its device is paused, and after a focus change it is the other device's until the new one's first."""
 
     device_id: str
     sample_rate: float
@@ -385,7 +386,8 @@ class P25PanelState:
         self.choose: tuple[tuple[int, int], tuple[int, int, int]] | None = None
         # the sites rows' reads kept between refreshes (DESIGN-M4c section 7: <= 10 ms at 2,000 sites): a system's
         # name column by its sites' version; each site's "would hold" and line by everything they're made from
-        # (the table, its sites' version, the width): a table made again under the same key starts its version again (R101-3)
+        # (the table, its sites' version, the width): a table made again under the same key starts its version again
+        # (R101-3)
         self._site_names: dict[tuple[int, int], tuple[systems.SystemState, int, int]] = {}
         self.device: DeviceFacts | None = (
             None  # the focused device's facts, set by the widget at each refresh (R101-1)
@@ -877,8 +879,8 @@ class P25PanelState:
     def _decoded(
         self, snap: P25Snapshot
     ) -> tuple[tuple[int, int] | None, tuple[int, int, int] | None]:
-        """(the system, the site) the focused device's decoder decodes now, as `choose_site` reads them (R101-1, R102-1);
-        the snapshot's without a device (the panel's tests, the grid)."""
+        """(the system, the site) the focused device's decoder decodes now, as `choose_site` reads them (R101-1,
+        R102-1); the snapshot's without a device (the panel's tests, the grid)."""
         if self.device is not None:
             return self.device.decoded_system, self.device.decoded_site
         return self.system, snap.site_key
@@ -1345,7 +1347,10 @@ class P25PanelState:
             self._key, self._index = None, 0
             state = self._state(target.system)
             n = len(state.sites) if state is not None else 0
-            return f"P25 systems: {escape(target.label())}, {n} site{'s' if n != 1 else ''} (Enter chooses one, Esc back)"
+            return (
+                f"P25 systems: {escape(target.label())}, {n} site{'s' if n != 1 else ''} "
+                "(Enter chooses one, Esc back)"
+            )
         if isinstance(target, SiteTarget):
             assert target.system is not None
             self.choose = (target.system, target.site)

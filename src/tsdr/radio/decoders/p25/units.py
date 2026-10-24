@@ -42,8 +42,8 @@ _UNIT_WORDS = frozenset({"watch", "alias", "delete", "on", "off", "--clear"})
 
 
 def mask_command(line: str) -> str:
-    """A console line as it is logged or kept: under the switch, the unit IDs and aliases of `p25 unit ...` masked (R47-5);
-    without it, as typed."""
+    """A console line as it is logged or kept: under the switch, the unit IDs and aliases of `p25 unit ...` masked
+    (R47-5); without it, as typed."""
     if not redacted():
         return line
     words = line.split()

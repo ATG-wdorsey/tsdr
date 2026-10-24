@@ -35,3 +35,8 @@ repos:
         language: system
         pass_filenames: false
         files: ^src/tsdr/.*\.py$
+      - id: line-length
+        name: lines are at most 120 characters
+        entry: python scripts/check_line_length.py
+        language: system
+        types: [text]

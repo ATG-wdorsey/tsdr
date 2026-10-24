@@ -8,8 +8,8 @@ writes (`tools/rr_page_to_csv`), or anyone by hand. Pure: the console applies th
 - **Values:** WACN (below 2^20) and system ID (below 2^12) in hex as RadioReference shows them; RFSS and site decimal,
   0-255; the NAC hex, below 2^12; the channel lists MHz values separated by `;`, each 136 to 1,000 MHz (P25's bands)
   with at most 6 decimals (kept in Hz).
-- **Required on every row:** WACN, system ID, RFSS, site, at least one control channel. **May be blank** (R84-2, the real
-  data): the NAC (unknown), the name, the county, the voice channels, the system name. Names cut at 255 characters,
+- **Required on every row:** WACN, system ID, RFSS, site, at least one control channel. **May be blank** (R84-2, the
+  real data): the NAC (unknown), the name, the county, the voice channels, the system name. Names cut at 255 characters,
   control characters as spaces (as the talkgroup import's fields).
 - **The system's name:** the rows of one system that name it must agree; a blank cell names nothing; no row naming it
   (or no `system_name` column) leaves it blank, which an import writes (R86-7).

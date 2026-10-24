@@ -1,17 +1,18 @@
 """The P25 database (DESIGN-M4b section 6): the systems, their sites and talkgroups saved in `p25.sqlite3` in the config
 directory, so follow choices, names and what was learned outlive a restart.
 
-**Memory is the truth; the file mirrors it** (6.2). At the first P25 decoder the store's thread loads the whole file once
-(the systems' tables built and published together: `systems.loaded`), and afterwards the decoder and the panel read and
-write memory only. Every change reaches the file through one ordered queue (6.3): the user's changes as they are made
-(ops, each with the row's value taken under its system's lock), what the decoder heard and learned in flushes (every
-60 s while the queue is empty, when P25 mode is left, and at exit). Each queue item is one transaction of one statement
-per kind (`INSERT ... SELECT ... FROM json_each(?)`), so SQLite steps once and the GIL is held only to build the text.
+**Memory is the truth; the file mirrors it** (6.2). At the first P25 decoder the store's thread loads the whole file
+once (the systems' tables built and published together: `systems.loaded`), and afterwards the decoder and the panel read
+and write memory only. Every change reaches the file through one ordered queue (6.3): the user's changes as they are
+made (ops, each with the row's value taken under its system's lock), what the decoder heard and learned in flushes
+(every 60 s while the queue is empty, when P25 mode is left, and at exit). Each queue item is one transaction of one
+statement per kind (`INSERT ... SELECT ... FROM json_each(?)`), so SQLite steps once and the GIL is held only to build
+the text.
 
 **One writer per file** (R44-1): the first tsdr takes `p25.sqlite3.lock`; another loads the file read-only and never
 writes it. **Fail safe** (6.5): a file that can't be read (corrupt, a newer schema, not ours) is never written, moved or
-deleted; tsdr then runs from memory and says so. **Enabled only by the app's startup** (`enable`), never by a decoder made
-in a test or a harness (DISABLED), and never under `TSDR_REDACT_UNIT_IDS=1` (9.3).
+deleted; tsdr then runs from memory and says so. **Enabled only by the app's startup** (`enable`), never by a decoder
+made in a test or a harness (DISABLED), and never under `TSDR_REDACT_UNIT_IDS=1` (9.3).
 
 States (Table D): disabled, idle (enabled, not opened), loading, ready (the writer), read_only, failed.
 """
@@ -603,13 +604,14 @@ class P25Store:
         `alone`: no other tsdr holds the writer's lock (so none writes the file meanwhile)."""
         if not self.path.exists() or self.path.stat().st_size == 0:
             return 0, {}
-        # Read through once, in order, so the page reads below find it cached: after a reboot SQLite's own reads, page by
-        # page out of order, took 1.2 s for the envelope's widest file, against 0.07 s for this pass (the GIL released)
+        # Read through once, in order, so the page reads below find it cached: after a reboot SQLite's own reads, page
+        # by page out of order, took 1.2 s for the envelope's widest file, against 0.07 s for this pass (the GIL
+        # released)
         with open(self.path, "rb") as f:
             while f.read(READ_AHEAD):
                 pass
-        # the literal path encoded (R63-1: unencoded, a `%2D`, `#` or `?` in the directory's name made SQLite open another
-        # file than the lock's and the writer's)
+        # the literal path encoded (R63-1: unencoded, a `%2D`, `#` or `?` in the directory's name made SQLite open
+        # another file than the lock's and the writer's)
         uri = f"{self.path.as_uri()}?mode=ro"
         try:
             return self._read_uri(uri, writer)

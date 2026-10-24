@@ -39,7 +39,11 @@ def _make_context() -> tuple[PipelineContext, EventBus, list[RecordingFinishedEv
         received.append(ev)
 
     bus.subscribe(RecordingFinishedEvent, handler)
-    ctx = PipelineContext(device_context=_FakeDeviceContext(), event_bus=bus, config=SDRConfig())  # type: ignore[arg-type]
+    ctx = PipelineContext(
+        device_context=_FakeDeviceContext(),  # type: ignore[arg-type]
+        event_bus=bus,
+        config=SDRConfig(),
+    )
     return ctx, bus, received
 
 

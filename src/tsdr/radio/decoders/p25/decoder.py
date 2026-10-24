@@ -252,7 +252,8 @@ class P25Snapshot:
     # The site's channels heard (its control channel and every FDMA channel granted), lowest and
     # highest, Hz: against `capture`, the center and rate that would hold them all.
     site_span: tuple[int, int] | None = None
-    # `fit()` while the site's channels heard don't all fit the capture: the panel's advice, as `p25 fit` and `c` place it
+    # `fit()` while the site's channels heard don't all fit the capture: the panel's advice, as `p25 fit` and `c` place
+    # it
     fit: placement.Advice | None = (
         None  # the site's channels don't all fit the capture: what to do (R88-5)
     )
@@ -450,7 +451,8 @@ class P25Decoder(Demodulator):
 
     def _voice_timeout(self, now: float) -> None:
         """The call at the dial ends _VOICE_TIMEOUT_S after its last voice data unit, its terminator lost (C4: a
-        negative elapsed time too). Its own method, so the sequence grid's scripted second channel runs it (Q152, O1)."""
+        negative elapsed time too). Its own method, so the sequence grid's scripted second channel runs it (Q152,
+        O1)."""
         if self._voice is not None and not 0.0 <= now - self._voice.last_heard <= _VOICE_TIMEOUT_S:
             self._end_voice("timeout")
 

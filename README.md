@@ -382,8 +382,8 @@ waterfall (gray for the noise floor's dark blues). With the squelch on, a dashed
 the squelch opens, and SEARCH stops on a channel, when the channel reaches it.
 While SEARCH runs, a dimmer dashed line (`HY`) 3 dB below it over the search
 range marks where the squelch shuts again (a held channel has to drop under
-it), and a yellow line (`TR`) marks a trigger set by hand. The trace is power per FFT bin while the squelch measures the whole
-channel, so the lines sit where noise at those levels shows: a squelch set
+it), and a yellow line (`TR`) marks a trigger set by hand. The trace is power per FFT bin while the squelch measures the
+whole channel, so the lines sit where noise at those levels shows: a squelch set
 just above the noise floor is drawn just above it. A narrow carrier, all in
 one bin, has to rise further above the line (about 14 dB for NFM at 10 MS/s)
 to open the squelch.
@@ -464,10 +464,10 @@ or else to the next whole MS/s, never past the radio's maximum, set once with `c
 without that setting isn't raised).
 
 In the console: `p25 follow <TG>... on|off`, `p25 follow all|none`, `p25 new on|off`, `p25 priority <TG>|none`,
-`p25 rescan <TG>... [--forget]`, `p25 alias <TG> <name>` (or `--clear`), `p25 delete <TG>...`, `p25 talkgroups`, `p25 db`,
-`p25 unit watch <ID>... on|off`, `p25 unit alias <ID> <name>` (or `--clear`), `p25 unit delete <ID>...`, `p25 units`,
-`p25 sites`, `p25 site`, `p25 system delete`, and `p25 fit`, which raises the rate as the site needs and centers the
-capture on it.
+`p25 rescan <TG>... [--forget]`, `p25 alias <TG> <name>` (or `--clear`), `p25 delete <TG>...`, `p25 talkgroups`,
+`p25 db`, `p25 unit watch <ID>... on|off`, `p25 unit alias <ID> <name>` (or `--clear`), `p25 unit delete <ID>...`,
+`p25 units`, `p25 sites`, `p25 site`, `p25 system delete`, and `p25 fit`, which raises the rate as the site needs and
+centers the capture on it.
 
 **The activity log:** `p25 log <file>` writes a CSV row for every call as it ends (its radio, start, duration, system,
 NAC, talkgroup and name, frequency, outcome, encryption, emergency, and the units heard talking); `p25 log off` stops
@@ -482,9 +482,9 @@ An import never removes a talkgroup; new ones follow the setting for newly heard
 
 **Sites from a CSV:** `p25 import <file>` also reads a sites CSV, told apart by its header: one row per site with the
 columns `wacn, sysid, rfss, site, nac, name, county, control_channels_mhz, voice_channels_mhz` and, if you like,
-`system_name` (WACN, system ID and NAC in hex as RadioReference shows them, RFSS and site in decimal, the channels in MHz
-separated by `;`; a blank NAC, name, county or voice list is fine; other columns are ignored). A file with a bad row is
-refused, naming its line, and nothing is imported. Importing a system's sites again replaces what its earlier import
+`system_name` (WACN, system ID and NAC in hex as RadioReference shows them, RFSS and site in decimal, the channels in
+MHz separated by `;`; a blank NAC, name, county or voice list is fine; other columns are ignored). A file with a bad row
+is refused, naming its line, and nothing is imported. Importing a system's sites again replaces what its earlier import
 gave (a site no longer in the file loses it) and keeps what was heard. The imported sites' NACs name their system in the
 talkgroups view before its broadcasts do.
 
@@ -503,17 +503,17 @@ heard when none is named; a system by its name or `<WACN>-<SYSID>`). `p25 site <
 the first imported, else the one heard longer ago) and centers the capture on the site as `c` does, at the rate as it
 is. A site never heard is tuned to the first control channel its import lists, which may be an alternate the site isn't
 using; tsdr doesn't search the others yet, but once the site's broadcasts are heard (on any of them), its control
-channel is the one used. `p25 system delete <system>` says what deleting it would remove: its sites, talkgroups and units, with their names
-and choices; with `--yes` it removes them, at once and from `p25.sqlite3` in one transaction. The database opens when
-P25 is first turned on, so every `p25` command that uses it needs P25 on the device (`D 5`) first. While it loads (about
-a second), the radios running P25 are paused (an IQ file's playback waits) and changes are refused (try again once it's
-loaded); a script's commands (startup commands, `--headless` lines) wait for the load. A system deleted while it is decoded closes its calls into the log, and comes
-back with the defaults once its broadcasts name it again. A system named by a sites import shows
-its name in the panel's header.
+channel is the one used. `p25 system delete <system>` says what deleting it would remove: its sites, talkgroups and
+units, with their names and choices; with `--yes` it removes them, at once and from `p25.sqlite3` in one transaction.
+The database opens when P25 is first turned on, so every `p25` command that uses it needs P25 on the device (`D 5`)
+first. While it loads (about a second), the radios running P25 are paused (an IQ file's playback waits) and changes are
+refused (try again once it's loaded); a script's commands (startup commands, `--headless` lines) wait for the load. A
+system deleted while it is decoded closes its calls into the log, and comes back with the defaults once its broadcasts
+name it again. A system named by a sites import shows its name in the panel's header.
 
-**Kept across sessions:** the systems and sites heard and imported, every talkgroup's choice, names, what was learned of its
-encryption, the NACs it was heard on and when, every unit heard (with your watch and aliases), in `p25.sqlite3` in the
-configuration directory. Your changes are saved as
+**Kept across sessions:** the systems and sites heard and imported, every talkgroup's choice, names, what was learned of
+its encryption, the NACs it was heard on and when, every unit heard (with your watch and aliases), in `p25.sqlite3` in
+the configuration directory. Your changes are saved as
 you make them, what the decoder hears every minute and when you leave P25 or exit. A second tsdr running at the same
 time reads the file but doesn't change it, and says so; a file it can't read is left as it is, and P25 then keeps
 everything in memory only (`p25 db` shows the state). `--no-p25-db` keeps it all in memory. Keep `p25.sqlite3` a plain

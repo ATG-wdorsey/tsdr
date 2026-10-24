@@ -397,7 +397,8 @@ def test_an_error_on_the_stores_thread_fails_the_store(tmp_path, monkeypatch):
 
 
 def test_an_exit_during_the_load_counts_nothing_unsaved(tmp_path):
-    """12.15b: a change during the load was refused, so an exit then has nothing unsaved (R58-4's held count is gone)."""
+    """12.15b: a change during the load was refused, so an exit then has nothing unsaved (R58-4's held count is
+    gone)."""
     _open(tmp_path).shutdown()
     systems.clear()
     store = p25store.P25Store(tmp_path, threaded=False)

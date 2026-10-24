@@ -167,8 +167,8 @@ class Follower:
         return best
 
     def preempts(self, c: CallRecord) -> bool:
-        """`c` takes the channel from the call followed, whatever its phase (section 8): the priority talkgroup's playable
-        call, when the call followed isn't the priority talkgroup's."""
+        """`c` takes the channel from the call followed, whatever its phase (section 8): the priority talkgroup's
+        playable call, when the call followed isn't the priority talkgroup's."""
         priority, playable = self._priority, self._playable
         if priority is None or playable is None or self.call is None:
             return False

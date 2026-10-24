@@ -237,9 +237,9 @@ class SoapySDRDevice:
             type_label=driver if driver else "Soapy",
             serial=serial or None,
         )
-        # Before it opens, whether its LO shows comes from the driver it is configured with (a `driver=` in its args wins,
-        # as in `_build_args`): placing a capture before the radio's first start keeps the LO off the channels (Q199).
-        # `open()` sets it again from the keys the driver reports; without a driver named it is known only then.
+        # Before it opens, whether its LO shows comes from the driver it is configured with (a `driver=` in its args
+        # wins, as in `_build_args`): placing a capture before the radio's first start keeps the LO off the channels
+        # (Q199). `open()` sets it again from the keys the driver reports; without a driver named it is known only then.
         named = self._configured_driver()
         self._capabilities = DeviceCapabilities(
             frequency_range=None,

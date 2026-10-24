@@ -1,5 +1,5 @@
-"""The P25 activity log (DESIGN-M4b 9.4, Table F): one CSV row per call as it closes into a decoder's call log, in a file
-the user names (`p25 log <file>`, `p25 log off`). tsdr never reads it back.
+"""The P25 activity log (DESIGN-M4b 9.4, Table F): one CSV row per call as it closes into a decoder's call log, in a
+file the user names (`p25 log <file>`, `p25 log off`). tsdr never reads it back.
 
 - **Its own writer, independent of the store (R46-5):** a logger of its own whose `QueueHandler` only enqueues (the
   pipeline threads never wait on the file: I19), and a `QueueListener` thread writing the rows. Each row carries its
@@ -107,7 +107,8 @@ class ActivityLog:
         return f"P25 activity log: {path}"
 
     def stop(self) -> str:
-        """`p25 log off`: the rows queued written first, then OFF; in ERROR, the rows lost said, an earlier file's too."""
+        """`p25 log off`: the rows queued written first, then OFF; in ERROR, the rows lost said, an earlier file's
+        too."""
         self.drain()
         with self._lock:
             was, lost, path = self.state, self.lost, self.path
@@ -143,7 +144,8 @@ class ActivityLog:
         down (R47-8), within `timeout` (the exit budget; R79-6: never waited on past it)."""
         deadline = time.monotonic() + timeout
         if not self.drain(timeout):
-            # the rows still queued at the budget's end are lost: counted here (R81-2; the queue holds the drain's mark too)
+            # the rows still queued at the budget's end are lost: counted here (R81-2; the queue holds the drain's mark
+            # too)
             logger.warning(
                 "p25_activity_log_unwritten rows=%d path=%r",
                 max(0, self._queue.qsize() - 1),

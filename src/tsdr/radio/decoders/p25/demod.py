@@ -20,9 +20,9 @@ noise, which a differential detector can't average away. Measured on real contro
 (2026-10-17): at 4 dB the 5 kHz filter decodes a tenth of the blocks the
 3 kHz one does, while on strong signals it leaves the symbols far cleaner. Both run, sampled at the
 same instants, and the output follows whichever has the smaller symbol spread (with hysteresis); the
-timing follows the path in use, the frequency tracking the narrow path always. The timing loop is fast until frame syncs show up
-in the decisions, then slow while they keep coming (`_TIMING_GAIN_SLOW`). (CQPSK's root-raised-cosine matched filter did
-worse than either on both modulations.)
+timing follows the path in use, the frequency tracking the narrow path always. The timing loop is fast until frame syncs
+show up in the decisions, then slow while they keep coming (`_TIMING_GAIN_SLOW`). (CQPSK's root-raised-cosine matched
+filter did worse than either on both modulations.)
 
 **Trained equalizer.** Each path's symbol is a weighted sum of the half-symbol phase steps around it
 (two symbols either side) and a constant, starting at the plain detector (the symbol's own two halves

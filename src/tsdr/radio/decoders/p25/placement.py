@@ -86,7 +86,8 @@ class Placed:
 
 
 def band_channels(dial: int, channels: Iterable[int]) -> list[int]:
-    """The site's channels in the dial's band (the dial's own included; the dial alone when it is in none), ascending."""
+    """The site's channels in the dial's band (the dial's own included; the dial alone when it is in none),
+    ascending."""
     return _split(dial, channels)[0]
 
 

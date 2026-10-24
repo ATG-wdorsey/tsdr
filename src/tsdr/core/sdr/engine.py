@@ -338,9 +338,9 @@ class SDREngine:
 
     # While the P25 database loads (about a second, once per session) nothing may change it, the decoder's broadcasts
     # included: a P25 decoder that runs during the load has its device paused (Space's pause; a recording's reader waits
-    # instead), resumed at the load's end (DESIGN-M4c 12.15b, d). The store calls this: from a decoder's first batch (the
-    # pipeline worker's thread), and from its own thread at the end. One lock, so a pause can't land after the end's
-    # resume, and none once the load has ended (R99-1).
+    # instead), resumed at the load's end (DESIGN-M4c 12.15b, d). The store calls this: from a decoder's first batch
+    # (the pipeline worker's thread), and from its own thread at the end. One lock, so a pause can't land after the
+    # end's resume, and none once the load has ended (R99-1).
     def _on_p25_load(self, device_id: str | None) -> None:
         with self._p25_lock:
             if device_id is None:
