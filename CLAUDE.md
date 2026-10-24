@@ -391,8 +391,11 @@ Radio sidebands don't count as noise. The reading has peak-detector ballistics (
 The view is client state: `spectrum_center` / `spectrum_span` on `DeviceConfig`
 (None = track dial / full band). `spectrum_center` (panning) applies only in
 free tuning mode — in center mode the view always centers on the dial. `core/sdr/spectrum_view.py` (`resolve_view`,
-`full_view_range`, `view_range`, `adjusted_span`) is the single clamp point used by widgets,
-gestures, and the I/O worker. Widgets render the view by cropping the latest
+`full_view_range`, `view_range`, `adjusted_span`, `anchored_center`) is the single clamp point used by widgets,
+gestures, and the I/O worker. The engine applies the view's two rules to every change: a new span in a panned
+view keeps the dial where it is on the screen while it is in view (`anchored_center`, on the view with the
+change's other parts applied; a center given with the span wins), and the full band has no pan (`spectrum_center` cleared whenever a change leaves the view at the full
+band, a view as wide as the band being the full band; a saved full band loads without one). Widgets render the view by cropping the latest
 FFT event into it (`project_spectrum` in `tui/widgets/dsp_utils.py`), so
 zoom/pan/retune move the window instantly and data catches up — never the
 reverse. There is no display-side zoom state and no DSP decimation for zoom;

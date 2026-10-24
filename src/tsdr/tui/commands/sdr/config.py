@@ -337,6 +337,16 @@ class SDRConfigCommand(Command):
                 summary["network-buffer"] = f"[yellow]{value:.2f} s[/]"
             elif key == "tuning_mode":
                 summary["tuning"] = f"[yellow]{value}[/]"
+            elif key == "spectrum_center":
+                applied = manager.get_device(did).config.spectrum_center
+                if value is None:
+                    summary["view"] = "[yellow]dial[/]"
+                elif applied is None:
+                    summary["view"] = (
+                        "[dim]the full band has no pan: set a span narrower than the band[/]"
+                    )
+                else:
+                    summary["view"] = freq_mhz(applied, precision=4)
             elif key == "lo_offset":
                 summary["lo-offset"] = f"[yellow]{value}[/]"
             elif key == "lo_offset_hz":

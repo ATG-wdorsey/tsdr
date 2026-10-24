@@ -45,6 +45,10 @@ Work on the trunk since 0.5.0, for the next release.
 
 ### Fixed
 
+- Zooming in (`k`, `Shift+scroll`, `config --span`) in free tuning no longer loses the dial. A pan left from earlier,
+  also from an earlier session, made every zoom narrow about it, and the dial could leave the view. Now a zoom in a
+  panned view keeps the dial where it is on the screen while it is in view, and the full band has no pan: zooming out to
+  it ends the pan, and `config --view` there says so.
 - Text with square brackets no longer closes tsdr or loses part of itself:
   - text you type: a frequency on `f`, a command or its arguments, a memory's, a device's or a talkgroup's name;
   - text received: a station's RDS name, an APRS callsign, a DAB label;

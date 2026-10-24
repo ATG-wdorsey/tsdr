@@ -43,6 +43,7 @@ from tsdr.core.sdr.device_context import DeviceState, SDRDeviceContext, active_m
 from tsdr.core.sdr.exceptions import ConfigurationError, SDRException
 from tsdr.core.sdr.pipeline.stages.search_stage import audio_channel
 from tsdr.core.sdr.search import LOCKOUT_TAG, MAX_CHANNEL_BANDWIDTH_HZ, SearchConfig
+from tsdr.core.sdr.spectrum_view import anchored_center, full_view_range
 from tsdr.core.sdr.tune_policy import derive_center_frequency, lo_offset_for
 from tsdr.core.sdr.workers.audio_worker import AudioOutputWorker, list_audio_devices
 from tsdr.core.tracing import span, traced
@@ -570,6 +571,24 @@ class SDREngine:
         if stop_reason is not None:
             changes["search"] = None
             logger.info("search_stopped device=%s reason=%s", device_id, stop_reason)
+
+        # A new span in a panned view keeps the dial where it is on the screen (Q148), whoever sets it: a zoom key, the
+        # mouse, `config --span`. Anchored on the view with the change's other parts applied, as if they came first (a
+        # new dial, its capture, a new rate: R111-1); a center given with the span wins.
+        if "spectrum_span" in changes and "spectrum_center" not in changes:
+            before = context.config.with_changes(**changes).with_changes(
+                spectrum_span=context.config.spectrum_span,
+                spectrum_center=context.config.spectrum_center,
+            )
+            changes["spectrum_center"] = anchored_center(before, caps, changes["spectrum_span"])
+
+        # The full band has no pan (Q148): one there steered the next zoom away from the dial. Checked on the change's
+        # result: a span none or as wide as the band (a lower sample rate makes it so), or a pan set there.
+        if changes.get("spectrum_center", context.config.spectrum_center) is not None:
+            result = context.config.with_changes(**changes)
+            lo, hi = full_view_range(result, caps)
+            if result.spectrum_span is None or result.spectrum_span >= hi - lo:
+                changes["spectrum_center"] = None
 
         if "sample_rate" in changes and caps.sample_rates is not None:
             new_rate = changes["sample_rate"]

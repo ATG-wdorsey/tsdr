@@ -272,6 +272,9 @@ def _build_params(device: PersistedDevice) -> DeviceParams | None:
 def _build_device_config(device: PersistedDevice) -> DeviceConfig | None:
     persisted = device.model_dump(exclude_none=True)
     kwargs = {k: persisted[k] for k in _DEVICE_CONFIG_FIELDS if k in persisted}
+    if kwargs.get("spectrum_span") is None:
+        # The full band has no pan (Q148: one saved by an earlier version steered the next zoom away from the dial).
+        kwargs.pop("spectrum_center", None)
     if "tuned_frequency" not in kwargs and "center_frequency" in kwargs:
         kwargs["tuned_frequency"] = kwargs["center_frequency"]
     return DeviceConfig(**kwargs) if kwargs else None

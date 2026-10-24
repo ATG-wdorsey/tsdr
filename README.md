@@ -368,7 +368,9 @@ Display:
 
 - `i`: toggle image mode.
 - `k` / `j`: zoom the spectrum in / out (mouse: `Shift+scroll`; plain scroll
-  tunes, or pans the view in free mode when zoomed).
+  tunes, or pans the view in free mode when zoomed). In a panned view a zoom (also
+  `config --span`) keeps the dial where it is on the screen while it is in view;
+  the full band has no pan, so zooming out to it ends the pan.
 - `C`: re-center a panned view on the dial.
 - `h` / `l`: raise / lower the noise floor (spectrum dB minimum).
 - `H` / `L`: raise / lower the ceiling (spectrum dB maximum).

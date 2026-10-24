@@ -1,8 +1,13 @@
 """View resolution: the (center, span) every render and device view request
 uses, clamped against the device's displayable band."""
 
+import pytest
+
 from tsdr.core.sdr.config import MIN_SPECTRUM_SPAN_HZ, DeviceConfig
+from tsdr.core.sdr.device_context import DeviceState
+from tsdr.core.sdr.engine import SDREngine
 from tsdr.core.sdr.spectrum_view import adjusted_span, full_view_range, resolve_view
+from tsdr.devices import MockParams
 from tsdr.devices.base import DeviceCapabilities
 
 
@@ -110,6 +115,82 @@ def test_adjusted_span_floors_at_min():
         spectrum_span=MIN_SPECTRUM_SPAN_HZ,
     )
     assert adjusted_span(config, None, 1) == MIN_SPECTRUM_SPAN_HZ
+
+
+@pytest.fixture
+def engine():
+    engine = SDREngine()
+    yield engine
+    for context in engine.devices.values():
+        context.state = DeviceState.STOPPED
+    engine.shutdown(timeout=2.0)
+
+
+def test_a_new_span_keeps_the_dial_where_it_is_in_a_panned_view(engine):
+    # Q148, the owner's view: free tuning, the dial at 858.4875 MHz in a 12 MS/s capture at 856 MHz, a pan left from
+    # earlier. Each zoom narrowed about the pan; the 7th lost the dial. Every span change goes through the engine: a
+    # zoom key, the mouse, `config --span` (the owner: a typed span is a zoom too).
+    engine.add_device(
+        "radio",
+        "mock",
+        MockParams(),
+        DeviceConfig(
+            sample_rate=12e6,
+            tuned_frequency=858_487_500.0,
+            center_frequency=856e6,
+            tuning_mode="free",
+            spectrum_span=9e6,
+            spectrum_center=857e6,
+        ),
+    )
+    context = engine.devices["radio"]
+    caps = context.device.capabilities
+
+    def where() -> float:
+        center, span = resolve_view(context.config, caps)
+        return (context.config.tuned_frequency - (center - span / 2)) / span
+
+    on_screen = where()
+    for _ in range(10):
+        engine.update_device_config("radio", spectrum_span=adjusted_span(context.config, caps, 1))
+        assert where() == pytest.approx(on_screen)
+    engine.update_device_config("radio", spectrum_span=200e3)
+    assert where() == pytest.approx(on_screen)
+    # a dial move and a span in one change: the new dial keeps its place, as if tuned first (R111-1)
+    center, span = resolve_view(context.config, caps)
+    new_dial = center - 0.3 * span
+    engine.update_device_config("radio", tuned_frequency=new_dial, spectrum_span=100e3)
+    assert where() == pytest.approx(0.2)
+    engine.update_device_config("radio", spectrum_span=1e6, spectrum_center=858.4e6)
+    assert context.config.spectrum_center == 858.4e6  # a center given with the span wins
+    # The full band has no pan: zoomed out to it, a pan set there, or a lower sample rate making the span the band.
+    engine.update_device_config("radio", spectrum_span=None)
+    assert context.config.spectrum_center is None
+    engine.update_device_config("radio", spectrum_center=857e6)
+    assert context.config.spectrum_center is None
+    engine.update_device_config("radio", spectrum_span=6e6, spectrum_center=857e6)
+    engine.update_device_config("radio", sample_rate=4e6)
+    assert context.config.spectrum_center is None
+    # A view as wide as the band is the full band: an earlier version's save with such a span and a pan, then a zoom,
+    # stays on the dial (R111-2).
+    engine.add_device(
+        "older",
+        "mock",
+        MockParams(),
+        DeviceConfig(
+            sample_rate=4e6,
+            tuned_frequency=100.5e6,
+            center_frequency=100e6,
+            tuning_mode="free",
+            spectrum_span=6e6,
+            spectrum_center=99.5e6,
+        ),
+    )
+    older = engine.devices["older"]
+    engine.update_device_config(
+        "older", spectrum_span=adjusted_span(older.config, older.device.capabilities, 1)
+    )
+    assert older.config.spectrum_center is None
 
 
 def test_track_dial_view_follows_tuned_not_center():
