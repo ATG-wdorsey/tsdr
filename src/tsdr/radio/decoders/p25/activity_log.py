@@ -86,7 +86,8 @@ class ActivityLog:
 
     def start(self, path: Path) -> str:
         """`p25 log <file>`: ON with the file, or ValueError with why not (it stays as it was)."""
-        path = path.expanduser()
+        # an unknown `~name` stays as typed (Path.expanduser raises)
+        path = Path(os.path.expanduser(path))
         if path.is_dir():
             raise ValueError(f"{path} is a directory")
         if not path.parent.is_dir():

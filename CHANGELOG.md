@@ -73,6 +73,11 @@ Work on the trunk since 0.5.0, for the next release.
 - A headless run (`tsdr --headless`) starts from the saved settings, as the app does. Before, a `time` command or a
   memory recall there wrote the defaults over the saved display and tuning settings (the dB window, the clock, the
   layout, the tuning steps).
+- `record --output recs/` records into the folder, made if it doesn't exist yet, under the automatic name; before, a
+  folder not yet made got a hidden file, `recs/.flac`. A path you type for `record --output` or `add --path` may start
+  with `~` for your home folder.
+- When libFLAC is missing, the hint says `sudo apt install flac` on Debian and Ubuntu (it brings each release's
+  libFLAC); the package it named before exists only on Ubuntu 24.04.
 
 ## [0.5.0] - 2026-10-23
 

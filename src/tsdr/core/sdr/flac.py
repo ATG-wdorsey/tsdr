@@ -6,7 +6,8 @@ most radio rates: up to 655,350 Hz it holds the true rate, above that the rate i
 (16 MS/s is written as 16,000 Hz). The true rate is in the ``TSDR_SAMPLE_RATE`` tag,
 beside ``TSDR_CENTER_FREQUENCY``, ``TSDR_GAIN`` and ``TSDR_DEVICE``.
 
-libFLAC 1.3 or later: ``libflac12t64`` on Ubuntu 24.04 (``libflac8`` on 22.04), ``brew
+libFLAC 1.3 or later: ``sudo apt install flac`` on Debian and Ubuntu (it brings the
+release's libFLAC: ``libflac12t64`` on Ubuntu 24.04, ``libflac8`` on 22.04), ``brew
 install flac`` on macOS, ``libFLAC.dll`` from the FLAC release on Windows. Its calls run
 without the GIL; the decoder's per-frame callback holds it briefly.
 """
@@ -182,7 +183,7 @@ def _lib() -> ctypes.CDLL:
                 getattr(lib, fn).argtypes = argtypes
         return lib
     raise FlacError(
-        "libFLAC not found: install it (Ubuntu: apt install libflac12t64, "
+        "libFLAC not found: install it (Debian/Ubuntu: sudo apt install flac, "
         "macOS: brew install flac) to record or play FLAC IQ files"
     )
 

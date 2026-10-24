@@ -1,4 +1,5 @@
 import math
+import os
 import re
 import time
 from argparse import Namespace
@@ -201,7 +202,7 @@ def _import(device_id: str, path: str, system_text: str | None, follow: str | No
     import never deletes."""
     heard = _decoder(device_id)._system()  # P25 mode must be on
     try:
-        raw = Path(path).expanduser().read_bytes()
+        raw = Path(os.path.expanduser(path)).read_bytes()  # an unknown `~name` stays as typed
     except OSError as e:
         raise SDRException(f"Can't read {path}: {e.strerror}") from None
     if sites_import.is_sites(raw):

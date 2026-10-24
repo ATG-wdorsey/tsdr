@@ -1,3 +1,4 @@
+import os
 from argparse import Namespace
 from pathlib import Path
 
@@ -134,9 +135,12 @@ class SDRAddCommand(Command):
             if args.sample_format:
                 format_map = {"cu8": SampleFormat.UINT8_IQ, "cf32": SampleFormat.COMPLEX64}
                 fmt = format_map.get(args.sample_format)
-            params = IQFileParams(path=args.path, sample_format=fmt)
+            # `~` is the home folder, as at a shell prompt; an unknown `~name` stays as typed (os.path's, as
+            # Path.expanduser raises on it)
+            path = Path(os.path.expanduser(args.path))
+            params = IQFileParams(path=str(path), sample_format=fmt)
             if args.sample_rate is None:
-                parsed_rate = _recorded_rate(Path(args.path))
+                parsed_rate = _recorded_rate(path)
                 if parsed_rate is not None:
                     config_overrides["sample_rate"] = parsed_rate
         elif args.device_type == "soapy":

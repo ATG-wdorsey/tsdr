@@ -238,8 +238,8 @@ capture, or with `--sr` (for example `--sr 25k`) the band centered on the dial. 
 (Debian and Ubuntu: `sudo apt install flac`; macOS: `brew install flac`). `config --flac-level` sets the compression
 from 0 to 8 (default 1, about a quarter of a core at 16 MS/s; remembered). A recording never replaces a file: a name
 already taken gets `-2`, `-3`, ..., and the "recording finished" notice gives the name saved; `--output` names a file
-or an existing folder. `add --type iq-file --path <file>` plays a recording back, including the older `.cu8.zst` and
-`.cf32.zst` files.
+or a folder (one that exists, or one ending in `/`, made if missing; `~` is your home folder). `add --type iq-file
+--path <file>` plays a recording back, including the older `.cu8.zst` and `.cf32.zst` files.
 
 ### Keyboard controls
 

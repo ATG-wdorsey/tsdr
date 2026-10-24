@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from argparse import Namespace
 from datetime import datetime
 from fractions import Fraction
@@ -81,7 +82,7 @@ class SDRRecordCommand(Command):
             raise SDRException(f"Already recording on {did} - stop it first with 'record stop'.")
         if not flac.available():
             raise SDRException(
-                "Recording needs libFLAC: install it (Ubuntu: sudo apt install libflac12t64, "
+                "Recording needs libFLAC: install it (Debian/Ubuntu: sudo apt install flac, "
                 "macOS: brew install flac)"
             )
 
@@ -106,9 +107,13 @@ class SDRRecordCommand(Command):
                 edge = " [dim](partly past the capture's edge)[/]"
             center = record_center
 
-        # An --output that is a directory gets an automatic name inside it.
-        out_dir = Path(args.output) if args.output and Path(args.output).is_dir() else None
-        explicit = args.output if args.output and out_dir is None else None
+        # An --output naming a folder (one that exists, or one ending in a separator: made if missing) gets an
+        # automatic name inside it; `~` is the home folder, as at a shell prompt.
+        output = os.path.expanduser(args.output) if args.output else None
+        out_dir = None
+        if output is not None and (output.endswith(_SEPARATORS) or Path(output).is_dir()):
+            out_dir = Path(output)
+        explicit = output if output and out_dir is None else None
         if explicit and not explicit.lower().endswith(_EXT):
             explicit += _EXT
 
@@ -201,7 +206,8 @@ def _add_common(parser: CommandParser) -> None:
         "--output",
         dest="output",
         default=None,
-        help="Output file or directory (default: samples/<auto>.flac; .flac is added)",
+        help="Output file or folder (a folder: one that exists or ends in /; default: samples/<auto>.flac; "
+        ".flac is added)",
     )
 
 
@@ -224,6 +230,8 @@ def _compute_resample(device_rate: float, target_rate: int) -> tuple[tuple[int, 
 
 
 _EXT = ".flac"
+# an --output ending in one of these is a folder
+_SEPARATORS = tuple(sep for sep in (os.sep, os.altsep) if sep)
 
 
 def _autogenerate_path(
