@@ -54,7 +54,7 @@ class PersistedDevice(BaseModel):
     spectrum_span: float | None = None
 
     audio_spec: DemodSpec | None = None
-    # saved with demodulation off: the mode it had, which the next one changes from (Q155)
+    # saved with demodulation off: the mode it had, which the next one changes from
     kept_mode: str | None = None
     squelch_enabled: bool | None = None
     squelch_threshold_db: float | None = None
@@ -90,7 +90,7 @@ class DeviceStore:
 
     def snapshot(self, devices: list[PersistedDevice], focused: str | None) -> None:
         self._devices = {d.id: d for d in devices}
-        # the devices this version couldn't restore stay in the file (R70-2: a newer version's type, then a rollback)
+        # the devices this version couldn't restore stay in the file (a newer version's type, then a rollback)
         for device_id, device in self._held.items():
             self._devices.setdefault(device_id, device)
         self._focused_id = focused if focused in self._devices else None
@@ -114,9 +114,7 @@ class DeviceStore:
         focused = data.get("focused")
         self._focused_id = str(focused) if isinstance(focused, str) else None
         dropped = 0
-        unknown: list[
-            str
-        ] = []  # settings another tsdr version saved that this one doesn't know (round 69)
+        unknown: list[str] = []  # settings another tsdr version saved that this one doesn't know
         for entry in storage.tables(data, "device", DEVICES_FILE):
             entry, left = saved_values.device_fields(entry)
             try:
@@ -135,7 +133,7 @@ class DeviceStore:
             storage.keep_copy(
                 DEVICES_FILE, f"left out, not known to this version: {'; '.join(unknown)}"
             )
-        if dropped:  # left out: the file as it was is kept (Q170)
+        if dropped:  # left out: the file as it was is kept
             storage.keep_copy(
                 DEVICES_FILE,
                 f"{dropped} device entr{'y' if dropped == 1 else 'ies'} couldn't be read",

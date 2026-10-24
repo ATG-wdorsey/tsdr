@@ -61,8 +61,8 @@ def _block_audio_output(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _unfrozen() -> Iterator[None]:
-    """No test leaves objects frozen (Q164: the P25 store's load freezes the process; frozen objects freed during a
-    later test made the mount test's freeze count fall)."""
+    """No test leaves objects frozen (the P25 store's load freezes the process; frozen objects freed during a later
+    test made the mount test's freeze count fall)."""
     yield
     gc.unfreeze()
 
@@ -71,7 +71,7 @@ def _unfrozen() -> Iterator[None]:
 def _isolate_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Redirect storage to a tmp dir and init the device store so save_device works."""
     monkeypatch.setattr(storage, "config_dir", lambda: tmp_path)
-    # storage's session state (Q170): notices held, files protected or copied
+    # storage's session state: notices held, files protected or copied
     for name in ("_notices", "_unshown"):
         monkeypatch.setattr(storage, name, [])
     for name in ("_protected", "_copied", "_refused", "_failing"):

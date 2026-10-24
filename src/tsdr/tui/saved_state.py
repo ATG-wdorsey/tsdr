@@ -1,5 +1,5 @@
 """What tsdr starts from: its saved preferences applied and its stores loaded, the same for the app and headless runs
-(Q173: headless started from defaults, and its saves wrote them over the user's `[ui]` and `[tuning]`)."""
+(headless used to start from defaults, and its saves wrote them over the user's `[ui]` and `[tuning]`)."""
 
 from __future__ import annotations
 

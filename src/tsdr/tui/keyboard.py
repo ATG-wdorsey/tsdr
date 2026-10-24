@@ -109,8 +109,8 @@ class KeyboardMixin(MixinBase):
         if context is Context.P25_PANEL:
             widget = self._p25_widget()
             if widget is not None and widget.state.pending is not None:
-                # Every key answers the confirmation: y acts on the system captured at `a`/`n` (D3), any other
-                # cancels it and does nothing else (R44-8).
+                # Every key answers the confirmation: y acts on the system captured at `a`/`n`, any other cancels it and
+                # does nothing else.
                 self._stop_p25_timer()
                 message = widget.state.key("y" if event.key == "y" else "cancel")
                 widget.refresh()
@@ -165,7 +165,7 @@ class KeyboardMixin(MixinBase):
                         if not self._run_key_family(event.key):
                             self.show_status(self._p25_hint())
                     except SDRException as e:  # as on the global path: the user's to see
-                        self._show_error(safe(str(e)))  # escaped as on the console path (R58-3)
+                        self._show_error(safe(str(e)))  # escaped as on the console path
                 event.prevent_default()
                 event.stop()
                 return
@@ -407,7 +407,7 @@ class KeyboardMixin(MixinBase):
             self.show_status("P25: cancelled")
 
     def _p25_hint(self) -> str:
-        """The panel's keys for the status line: the systems view's own there (DESIGN-M4c 12.16b)."""
+        """The panel's keys for the status line: the systems view's own there."""
         widget = self._p25_widget()
         hint = widget.state.hint() if widget is not None else None
         return hint or P25_PANEL_HINT
@@ -423,13 +423,13 @@ class KeyboardMixin(MixinBase):
                 "Tab: no decoder panel with keys here (the P25 decoder's panel has them)"
             )
             return
-        widget.state.anchor()  # D4: the cursor on the row shown
+        widget.state.anchor()  # the cursor on the row shown
         get_ui_store().update(panel_focus="p25")
         self.show_status(self._p25_hint())
 
     def on_click(self, event: events.Click) -> None:
         """Any click cancels the P25 panel's pending confirmation (a click is a key other than y), and otherwise acts
-        as always (Table E). It doesn't take the panel's keys back: Tab and Esc do."""
+        as always. It doesn't take the panel's keys back: Tab and Esc do."""
         widget = self._p25_widget()
         if widget is not None and widget.state.pending is not None:
             self._stop_p25_timer()
@@ -437,7 +437,7 @@ class KeyboardMixin(MixinBase):
             widget.refresh()
             self.show_status("P25: cancelled")
         if widget is not None and self._widget_at(event.screen_x, event.screen_y) is widget.parent:
-            # the panel's frame (its title and border) is the panel too: the keys, as a click off its rows (Q151)
+            # the panel's frame (its title and border) is the panel too: the keys, as a click off its rows
             self.on_p25_widget_clicked(P25Widget.Clicked(None))
 
     def _widget_at(self, x: int, y: int) -> object | None:
@@ -450,7 +450,7 @@ class KeyboardMixin(MixinBase):
 
     def on_p25_widget_clicked(self, message: P25Widget.Clicked) -> None:
         """A click in the P25 panel gives it the keys, the cursor to the row clicked; not while the console or a
-        status-line prompt has them (Table E)."""
+        status-line prompt has them."""
         widget = self._p25_widget()
         if widget is None:
             return
@@ -494,7 +494,7 @@ class KeyboardMixin(MixinBase):
             return
         message = widget.state.key(self._P25_KEYS[action])
         if widget.state.choose is not None:
-            # Enter on a site of the systems view: chosen on the panel's device, the focused one (section 6)
+            # Enter on a site of the systems view: chosen on the panel's device, the focused one
             system, site = widget.state.choose
             widget.state.choose = None
             device = get_engine().get_focused_device()
@@ -607,7 +607,7 @@ class KeyboardMixin(MixinBase):
             prompt.edit_key(event)
 
     def _p25_alias_key(self, prompt: StatusPrompt, event: events.Key) -> None:
-        """The P25 alias prompt (7.2): Enter names the talkgroup captured at `r` (empty: no alias), Escape cancels."""
+        """The P25 alias prompt: Enter names the talkgroup captured at `r` (empty: no alias), Escape cancels."""
         if event.key not in ("enter", "escape"):
             prompt.edit_key(event)
             return
@@ -623,7 +623,7 @@ class KeyboardMixin(MixinBase):
             self.show_status("P25: cancelled")
             return
         if text:
-            # a unit's alias kept masked under TSDR_REDACT_UNIT_IDS=1 (9.3), as typed otherwise
+            # a unit's alias kept masked under TSDR_REDACT_UNIT_IDS=1, as typed otherwise
             prompt.remember(
                 format_alias(text) if isinstance(widget.state.prompt[0], UnitTarget) else text
             )
@@ -799,7 +799,7 @@ class KeyboardMixin(MixinBase):
         bandwidth = int(profile.channel_bandwidth) if profile else 12500
 
         desc = status.description if status and status.description else ""
-        # the received name as sent: the description is markup, and its escape may hold a zero-width space (R65-3)
+        # the received name as sent: the description is markup, and its escape may hold a zero-width space
         desc = to_text(desc, "memory").plain.replace(ZERO_WIDTH_SPACE, "") if desc else ""
 
         if not desc:

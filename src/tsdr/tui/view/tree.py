@@ -128,7 +128,7 @@ def _panel_content_wrapper(m: UIModel, edge: Edge, active: str | None) -> tuple[
     if not children:
         return ()
     props: dict[str, Any] = {"panel_title": panel_def.border_title or _panel_label(active, m)}
-    # The panel with the keys: its top border heavier, in the accent (10.1 item 5)
+    # The panel with the keys: its top border heavier, in the accent
     props["classes"] = "-keys" if active == "demod" and p25_keys(m) else ""
     return (WidgetSpec("panel_content", f"panel-content:{edge}", props, children),)
 
@@ -204,9 +204,7 @@ def _build_demod_children(m: UIModel, edge: Edge) -> tuple[WidgetSpec, ...]:
         props["image_mode"] = m.image_mode
     if kind == "p25":
         props["panel_focused"] = p25_keys(m)
-        props["focused_device_id"] = (
-            m.focused_device_id
-        )  # its systems view judges this device (R101-1)
+        props["focused_device_id"] = m.focused_device_id  # its systems view judges this device
     return (WidgetSpec(factory_kind, f"panel:demod:{kind}", props),)
 
 

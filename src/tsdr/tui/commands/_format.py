@@ -17,7 +17,7 @@ from tsdr.tui.markup import escape
 
 def safe(msg: str) -> str:
     """Escape markup for Rich's and Textual's parsers alike. Use for every value our code didn't write: typed, read
-    from a file, received, an exception's text, a path (Q158)."""
+    from a file, received, an exception's text, a path."""
     return escape(msg)
 
 

@@ -122,7 +122,7 @@ class StatusBar(Static):
         self._render_output(self._last_output)
 
     def _render_output(self, message: str) -> None:
-        # the message parsed apart from our prefix: a message that isn't valid markup shows as plain text (Q158)
+        # the message parsed apart from our prefix: a message that isn't valid markup shows as plain text
         self.update(to_content(self._mode_prefix(), "status") + to_content(message, "status"))
 
     def _render_error(self, message: str) -> None:

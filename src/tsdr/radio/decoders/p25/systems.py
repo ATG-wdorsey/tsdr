@@ -15,17 +15,16 @@ and its rows are immutable.
 - **The NACs** each talkgroup was heard on are kept, so the panel can show the current NAC's talkgroups; an index from
   NAC to talkgroups is kept beside them.
 - **Names:** the user's alias, and RadioReference's alpha tag, description, mode, tag and category from an import.
-- **The priority talkgroup** (DESIGN-M4b section 8): one per system; setting it turns its follow on; turning it off,
-  `none` and Del clear it (Table C rows 3, 4, 8-10).
-- **Saved** (DESIGN-M4b 6.3): every change the user makes is queued for the store with the row's value, under the lock,
-  as it is made (an op); what the decoder hears and learns marks its row dirty, and a flush takes the dirty rows' values
-  under the lock. Both go to the store's ordered queue, so the file follows memory, op by op.
-- **The registry and the store's load** (Table D): with no store (tests, harnesses: DISABLED) a table is made when
-  first needed. With one, nothing exists before its load: a system the decoder confirms meanwhile gets its table at the
-  load's end, and the user's changes are held and applied then, in order.
+- **The priority talkgroup:** one per system; setting it turns its follow on; turning it off, `none` and Del clear it.
+- **Saved:** every change the user makes is queued for the store with the row's value, under the lock, as it is made
+  (an op); what the decoder hears and learns marks its row dirty, and a flush takes the dirty rows' values under the
+  lock. Both go to the store's ordered queue, so the file follows memory, op by op.
+- **The registry and the store's load:** with no store (tests, harnesses: DISABLED) a table is made when first needed.
+  With one, nothing exists before its load: a system the decoder confirms meanwhile gets its table at the load's end,
+  and the user's changes are held and applied then, in order.
 
-`keys` and `nacs` are kept as their saved text until shown (R47-3): `alg,kid,ms;...` and `nac,ms;...`, times in
-milliseconds of capture time, oldest first.
+`keys` and `nacs` are kept as their saved text until shown: `alg,kid,ms;...` and `nac,ms;...`, times in milliseconds
+of capture time, oldest first.
 """
 
 from __future__ import annotations
@@ -50,13 +49,13 @@ def ms(t: float) -> int:
 
 
 # control characters, line and paragraph separators, and the bidi embeddings, overrides and isolates (which reorder
-# the rest of a row in a terminal that applies them: R62-2)
+# the rest of a row in a terminal that applies them)
 _CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
 
 
 def one_line(text: str) -> str:
     """A name with its control characters (a newline, a tab, a C1 code, a bidi override) as spaces, so its row stays one
-    line, in order (R58-6, R62-2)."""
+    line, in order."""
     return _CONTROLS.sub(" ", text)
 
 
@@ -120,19 +119,19 @@ class Talkgroup(NamedTuple):
 
     @property
     def shown_name(self) -> str | None:
-        """The alias, else the imported name (DESIGN-M4b 3.3)."""
+        """The alias, else the imported name."""
         return self.alias or self.name
 
 
-# The fields an import sets (the rest stays as it is: 7.1)
+# The fields an import sets (the rest stays as it is)
 IMPORTED = ("name", "description", "mode", "tag", "category")
 
 
 class Site(NamedTuple):
-    """A site: one row per key (system ID, RFSS, site) with two sources (DESIGN-M4c section 3). Heard: its control
-    channel named it, as its own (RFSS_STS_BCST) or an adjacent one (ADJ_STS_BCST, with the system ID it announced);
-    `first_heard` 0 when never heard. Imported: a sites CSV gave the rest (section 4); `control` empty when never
-    imported. An import never writes a heard field; hearing never writes an imported field (S1)."""
+    """A site: one row per key (system ID, RFSS, site) with two sources. Heard: its control channel named it, as its own
+    (RFSS_STS_BCST) or an adjacent one (ADJ_STS_BCST, with the system ID it announced); `first_heard` 0 when never
+    heard. Imported: a sites CSV gave the rest; `control` empty when never imported. An import never writes a heard
+    field; hearing never writes an imported field."""
 
     sysid: int
     rfss: int
@@ -156,8 +155,8 @@ class Site(NamedTuple):
         return bool(self.control)
 
     def control_channel(self, now: float) -> int | None:
-        """The channel choosing the site tunes to (DESIGN-M4c section 6, 12.13a): the control channel heard within
-        `RECENT_S`, else the first imported, else the one heard however long ago; None when neither is known."""
+        """The channel choosing the site tunes to: the control channel heard within `RECENT_S`, else the first
+        imported, else the one heard however long ago; None when neither is known."""
         heard = self.cc_hz if self.heard else None
         if heard is not None and now - self.last_heard <= RECENT_S:
             return heard
@@ -168,9 +167,9 @@ class Site(NamedTuple):
     def plan(
         self, now: float, decoded: tuple[int, frozenset[int], frozenset[int]] | None = None
     ) -> tuple[int, frozenset[int], frozenset[int]] | None:
-        """What choosing the site places (section 6): (the dial, the channels to hold, those only kept off the LO);
-        `decoded` the decoder's own (`site_channels()`) when it decodes this site, whose channels heard count too.
-        None without a control channel known."""
+        """What choosing the site places: (the dial, the channels to hold, those only kept off the LO); `decoded` the
+        decoder's own (`site_channels()`) when it decodes this site, whose channels heard count too. None without a
+        control channel known."""
         dial = self.control_channel(now)
         if dial is None:
             return None
@@ -203,9 +202,9 @@ def _imported(site: Site, values: SiteImported) -> Site:
     return site._replace(name=name, county=county, nac=nac, control=control, voice=voice)
 
 
-# Unit IDs that aren't units (DESIGN-M4b 3.4): none (0), and the top of the 24-bit range, kept for the infrastructure's
-# own addresses. The set is TIA-102.AABC's as recalled (the document wasn't at hand: M4b3-NOTES.md); OP25 rejects 0 and
-# 0xFFFFFF. Recording none of them is the safe side: a real unit there would only go unrecorded.
+# Unit IDs that aren't units: none (0), and the top of the 24-bit range, kept for the infrastructure's own addresses.
+# The set is TIA-102.AABC's as recalled (the document wasn't at hand); OP25 rejects 0 and 0xFFFFFF. Recording none of
+# them is the safe side: a real unit there would only go unrecorded.
 NOT_UNITS_FROM = 0xFFFFFC
 
 
@@ -221,8 +220,8 @@ def is_unit(unit: int | None) -> bool:
 
 
 class Unit(NamedTuple):
-    """A unit (a radio) of a system (3.4; the `units` table): what the control channel and the followed calls said of
-    it, and the user's alias and watch."""
+    """A unit (a radio) of a system (the `units` table): what the control channel and the followed calls said of it, and
+    the user's alias and watch."""
 
     unit: int
     first_seen: float | None = None  # capture time; None: never heard (watched or named first)
@@ -240,21 +239,21 @@ _WATCH = Unit._fields.index("watch")
 
 
 class Write(NamedTuple):
-    """One write for the store's queue, its values taken under the system's lock (6.3):
+    """One write for the store's queue, its values taken under the system's lock:
     - "tg": whole-row upserts of `rows` (Talkgroups);
     - "tg_delete": the talkgroups `rows` (their numbers) deleted;
     - "system": the system's row (`rows`: one `SystemRow`);
     - "all": the system's row, and every talkgroup's override cleared (`all`/`none`: one UPDATE);
     - "sites": upserts of `rows` (Sites);
-    - "site_import": a sites import (DESIGN-M4c sections 3-4), one transaction: `rows` is (the system's `SystemRow`,
-      the sites written, the keys of the sites deleted) (R91-1); "site_delete": the sites `rows` (their keys) deleted;
-    - "system_delete": everything of the system deleted, children first, in one transaction (DESIGN-M4c section 8);
+    - "site_import": a sites import, one transaction: `rows` is (the system's `SystemRow`, the sites written, the keys
+      of the sites deleted); "site_delete": the sites `rows` (their keys) deleted;
+    - "system_delete": everything of the system deleted, children first, in one transaction;
     - "units": upserts of `rows` (Units); "unit_delete": the units `rows` (their IDs) deleted."""
 
     kind: str
     key: tuple[int, int]
     rows: tuple
-    user: bool  # a user's change (counted until committed: R44-5)
+    user: bool  # a user's change (counted until committed)
 
 
 class SystemRow(NamedTuple):
@@ -263,8 +262,8 @@ class SystemRow(NamedTuple):
     first_heard: float
     last_heard: float
     nacs: str  # the NACs its control channels used: "nac,ms;..."
-    priority: int | None = None  # the priority talkgroup (section 8)
-    name: str | None = None  # from a sites import (DESIGN-M4c section 3)
+    priority: int | None = None  # the priority talkgroup
+    name: str | None = None  # from a sites import
 
 
 def _nac_text(nacs: dict[int, float]) -> str:
@@ -289,14 +288,14 @@ class SystemState:
         # bumped by every change to `sites`, under the lock: the systems view's reads are kept by it (`_site_view`)
         self._sites_version = 0
         self._site_view: _SiteView | None = None
-        self.name: str | None = None  # from a sites import (DESIGN-M4c section 3)
-        self._site_nacs: frozenset[int] = frozenset()  # the imported sites' NACs (S4)
+        self.name: str | None = None  # from a sites import
+        self._site_nacs: frozenset[int] = frozenset()  # the imported sites' NACs
         self._by_nac: dict[int, set[int]] = {}  # NAC -> the talkgroups heard on it
         # what the decoder changed since the last flush
         self._dirty: set[int] = set()
         self._dirty_sites: set[tuple[int, int, int]] = set()
         self._units: dict[int, Unit] = {}
-        # the unit IDs in the units view's order (9.1): those heard this session, then the others; each by ID
+        # the unit IDs in the units view's order: those heard this session, then the others; each by ID
         self._session_units: list[int] = []
         self._other_units: list[int] = []
         self._heard_now: set[int] = set()
@@ -306,9 +305,9 @@ class SystemState:
         # counts the changes that can change a name (the panel's name column is cached by it)
         self._names = 0
         self._name_width: tuple[int, int] | None = None
-        # its row is in the file, or queued for it ahead of anything queued now (I29, R58-1)
+        # its row is in the file, or queued for it ahead of anything queued now (no child is committed before it)
         self.in_file = False
-        # deleted (DESIGN-M4c section 8): a reference kept elsewhere writes nothing more (S3, I29)
+        # deleted: a reference kept elsewhere writes nothing more
         self.deleted = False
 
     # --- reads (any thread: one dict lookup of an immutable row) ---
@@ -323,8 +322,8 @@ class SystemState:
         return self.follow_default if row.follow is None else row.follow
 
     def chosen(self, group: int, talker: int | None) -> bool:
-        """A call is followed when its talkgroup is, or its talker (its own grants', its own voice's: C2) is a watched
-        unit (4.3: `chosen`)."""
+        """A call is followed when its talkgroup is, or its talker (its own grants', its own voice's) is a watched
+        unit."""
         return self.follows(group) or (talker is not None and talker in self._watched)
 
     def pending(self, group: int) -> bool:
@@ -352,7 +351,7 @@ class SystemState:
     def name_width(self, cell_len: Callable[[str], int], cap: int) -> int:
         """The widest shown name among the rows (at most `cap` cells): the panel's name column. Recomputed only after a
         name could have changed (the user's changes, an import, a Del, the load), not as calls are heard; from a
-        snapshot of the rows, outside the lock (R58-5)."""
+        snapshot of the rows, outside the lock."""
         with self._lock:
             names = self._names
             if self._name_width is not None and self._name_width[0] == names:
@@ -376,7 +375,7 @@ class SystemState:
     def __len__(self) -> int:
         return len(self._rows)
 
-    # --- units (3.4, 9.1; any thread: immutable rows) ---
+    # --- units (any thread: immutable rows) ---
 
     def unit(self, unit: int) -> Unit | None:
         return self._units.get(unit)
@@ -433,13 +432,12 @@ class SystemState:
         return view
 
     def site_nacs(self) -> list[int]:
-        """The NACs its control channels used, heard or an imported site's (S4), ascending."""
+        """The NACs its control channels used, heard or an imported site's, ascending."""
         with self._lock:
             return sorted(self.nacs.keys() | self._site_nacs)
 
     def uses_nac(self, nac: int) -> bool:
-        """Whether its control channels used `nac`: heard on them, or an imported site's (M4b 3.1b with DESIGN-M4c
-        S4)."""
+        """Whether its control channels used `nac`: heard on them, or an imported site's."""
         return nac in self.nacs or nac in self._site_nacs
 
     # --- the decoder's (pipeline thread) ---
@@ -482,7 +480,7 @@ class SystemState:
                 keys=keys,
                 has_key=row.has_key or not clear,
                 flag_wrong=row.flag_wrong or (clear and call_flagged),
-                # R52-5: a followed call's own clear algorithm, flagged or not (3.3)
+                # a followed call's own clear algorithm, flagged or not
                 seen_clear_voice=row.seen_clear_voice or clear,
             )
             self._dirty.add(group)
@@ -504,7 +502,7 @@ class SystemState:
             self._dirty_system = True
 
     def heard_system(self, now: float) -> None:
-        """Its broadcasts heard (the decoder confirmed it: R49-4)."""
+        """Its broadcasts heard (the decoder confirmed it)."""
         with self._lock:
             self.first_heard = self.first_heard or now
             self.last_heard = max(self.last_heard, now)
@@ -520,8 +518,9 @@ class SystemState:
         aff_group: int | None = None,
         site: tuple[int, int] | None = None,
     ) -> None:
-        """A unit named by one of 9.1's messages (Table G row 1): heard now; `group` its talkgroup when it talks (a
-        group grant, its call's voice), `transmission` once per (call, unit), `aff_group` an accepted affiliation's
+        """A unit named by a group or unit-to-unit grant, the followed call's voice, an affiliation's or a
+        registration's response or a deregistration's acknowledgment: heard now; `group` its talkgroup when it talks
+        (a group grant, its call's voice), `transmission` once per (call, unit), `aff_group` an accepted affiliation's
         talkgroup, `site` (RFSS, site) an accepted affiliation's or registration's. Never 0 nor the infrastructure's
         addresses."""
         if not is_unit(unit):
@@ -552,8 +551,8 @@ class SystemState:
         self, sysid: int, rfss: int, site: int, cc_hz: int | None, adjacent: bool, now: float
     ) -> None:
         """A site its control channel names: its own, or an adjacent one. Saved when it is new (or known only from an
-        import: its heard fields set, the imported ones kept: Table H rows 1-2), or its channel or kind changed, or
-        every minute it stays heard (the last heard time)."""
+        import: its heard fields set, the imported ones kept), or its channel or kind changed, or every minute it stays
+        heard (the last heard time)."""
         key = (sysid, rfss, site)
         with self._lock:
             old = self.sites.get(key)
@@ -574,8 +573,7 @@ class SystemState:
             self._dirty_sites.add(key)
 
     def _row(self, group: int, now: float) -> Talkgroup:
-        """The row, created as Table C row 1 says (`follow_new`, stored as an override only when it differs from the
-        default)."""
+        """The row, created if new (`follow_new`, stored as an override only when it differs from the default)."""
         row = self._rows.get(group)
         if row is None:
             follow = None if self.follow_new == self.follow_default else self.follow_new
@@ -586,7 +584,7 @@ class SystemState:
 
     def flush(self) -> None:
         """The rows the decoder changed since the last flush queued with their values now, and the dirty sets cleared,
-        under the lock (6.3: a value taken and queued at once, so no op queued between can be overwritten by an older
+        under the lock (a value taken and queued at once, so no op queued between can be overwritten by an older
         value)."""
         with self._lock:
             if self.deleted:
@@ -611,13 +609,13 @@ class SystemState:
     def dirty(self) -> bool:
         return bool(self._dirty or self._dirty_sites or self._dirty_system or self._dirty_units)
 
-    # --- the user's (main thread): each change made in memory and queued with the row's value (6.3) ---
+    # --- the user's (main thread): each change made in memory and queued with the row's value ---
 
     def _op(self, write: Write) -> None:
         """Under the lock: a write to the sink. A child row (a talkgroup, a site) is never queued before its system's
-        row is in the file or queued ahead of it (I29): the store commits its queue in order, so the file never holds a
-        child without its system, which the load would skip (R58-1: a kill before a new system's first flush lost the
-        user's committed changes)."""
+        row is in the file or queued ahead of it: the store commits its queue in order, so the file never holds a child
+        without its system, which the load would skip (a kill before a new system's first flush lost the user's
+        committed changes)."""
         sink = _sink
         if sink is None or self.deleted:
             return
@@ -641,22 +639,20 @@ class SystemState:
     def set_follow(self, group: int, on: bool) -> None:
         with self._lock:
             if not on and self.priority == group:
-                # off on the priority talkgroup clears it (Table C row 3), queued first: the file never holds an
-                # unfollowed priority (a kill between the two writes)
+                # off on the priority talkgroup clears it, queued first: the file never holds an unfollowed priority
+                # (a kill between the two writes)
                 self._set_priority(None)
             row = self._rows.get(group) or Talkgroup(group)
             self._put_rows([row._replace(follow=on)])
 
     def set_all(self, on: bool) -> None:
         """Follow every talkgroup, or none, newly heard ones the same way: the defaults swapped and every override
-        cleared, one write (R46-4). Only the rows with an override are rebuilt, in place (R58-5)."""
+        cleared, one write. Only the rows with an override are rebuilt, in place."""
         new = tuple.__new__
         with self._lock:
             self.follow_default = self.follow_new = on
             if not on:
-                self.priority = (
-                    None  # `none` clears the priority (Table C row 4); the write below carries it
-                )
+                self.priority = None  # `none` clears the priority; the write below carries it
             rows = self._rows
             for g, r in rows.items():
                 if r[1] is not None:  # `follow`
@@ -671,13 +667,13 @@ class SystemState:
             self._op(Write("system", self.key, (self.system_row(),), True))
 
     def set_priority(self, group: int | None) -> None:
-        """The system's priority talkgroup, or none (Table C rows 8-9): the previous one is cleared; the new one's
-        follow is turned on, its row made if it has none."""
+        """The system's priority talkgroup, or none: the previous one is cleared; the new one's follow is turned on,
+        its row made if it has none."""
         with self._lock:
             if group is not None:
                 # always a row of its own, followed, and in the file ahead of the priority: written now even when memory
-                # has it (one only heard isn't in the file until a flush), so `follow_new` never decides it (Table C row
-                # 5), not even after a kill between the two writes
+                # has it (one only heard isn't in the file until a flush), so `follow_new`, however it is set, never
+                # decides it, not even after a kill between the two writes
                 row = self._rows.get(group) or Talkgroup(
                     group, None if self.follow_default else True
                 )
@@ -708,8 +704,7 @@ class SystemState:
             self._op(Write("units", self.key, rows, True))
 
     def set_watch(self, unit: int, on: bool) -> None:
-        """Watch a unit (9.2): its group calls are followed as if their talkgroup were (Table G rows 3-4; a unit never
-        heard gets a row)."""
+        """Watch a unit: its group calls are followed as if their talkgroup were (a unit never heard gets a row)."""
         if not is_unit(unit):
             return
         with self._lock:
@@ -724,8 +719,7 @@ class SystemState:
             self._put_units([row._replace(alias=alias or None)])
 
     def delete_units(self, units: Iterable[int]) -> list[int]:
-        """Del (Table G row 5): the units' rows removed, a watched one's too; heard again, a new unit. Those that had a
-        row."""
+        """Del: the units' rows removed, a watched one's too; heard again, a new unit. Those that had a row."""
         with self._lock:
             gone = []
             for u in units:
@@ -745,7 +739,7 @@ class SystemState:
 
     def rescan(self, group: int, forget: bool = False) -> None:
         """Look again at the talkgroup's next flagged call; `forget` instead resets what was learned (its keys and
-        `flag_wrong`). A rescan writes nothing; `forget` is an op (R46-13, R47-10)."""
+        `flag_wrong`). A rescan writes nothing; `forget` is an op."""
         with self._lock:
             if forget:
                 row = self._rows.get(group)
@@ -757,7 +751,7 @@ class SystemState:
 
     def set_alias(self, group: int, alias: str | None) -> None:
         """The user's name for the talkgroup (None or empty: none). A talkgroup without a row gets one, following
-        `follow_new` (Table C row 7)."""
+        `follow_new`."""
         with self._lock:
             row = self._rows.get(group)
             if row is None:
@@ -766,14 +760,13 @@ class SystemState:
             self._put_rows([row._replace(alias=alias or None)])
 
     def delete(self, groups: Iterable[int]) -> list[int]:
-        """Del (Table C row 10): the rows removed, their keys and NACs with them; a later hearing makes a new row with
-        the defaults. A pending look stays (it isn't in the row: R46-13). The talkgroups that had a row."""
+        """Del: the rows removed, their keys and NACs with them; a later hearing makes a new row with the defaults. A
+        pending look stays (it isn't in the row). The talkgroups that had a row."""
         groups = list(groups)
         with self._lock:
             if self.priority in groups:
-                self._set_priority(
-                    None
-                )  # Table C row 10, queued before the delete (as in `set_follow`)
+                # the priority cleared, queued before the delete (as in `set_follow`)
+                self._set_priority(None)
             gone = []
             self._names += 1
             for g in groups:
@@ -793,7 +786,7 @@ class SystemState:
     def import_rows(
         self, rows: list[dict[str, str | None]], fields: tuple[str, ...], follow: bool | None
     ) -> tuple[int, int]:
-        """One chunk of an import (7.1; at most 1,000 rows: R48-7), built under the lock from the rows as they are:
+        """One chunk of an import (at most 1,000 rows), built under the lock from the rows as they are:
         `fields` of each are replaced, nothing else; new rows follow `follow` (None: `follow_new`). One op. (new,
         updated)."""
         with self._lock:
@@ -813,11 +806,11 @@ class SystemState:
     def import_sites(
         self, sites: dict[tuple[int, int, int], SiteImported], name: str | None
     ) -> tuple[int, int, int]:
-        """A sites import of this system (DESIGN-M4c sections 3-4, S1, S2; Table H rows 3-4): `sites` maps each site's
-        key to its imported fields (SITE_IMPORTED's order). Every imported field of the system's sites is replaced: a
-        site in the import gets the new values (a new row when it has none); one it lacks loses its imported fields,
-        and its row when nothing heard remains. The heard fields are never written; the system's name is replaced.
-        One op, queued under the lock, written in one transaction. (new, updated, removed)."""
+        """A sites import of this system: `sites` maps each site's key to its imported fields (SITE_IMPORTED's order).
+        Every imported field of the system's sites is replaced: a site in the import gets the new values (a new row when
+        it has none); one it lacks loses its imported fields, and its row when nothing heard remains. The heard fields
+        are never written; the system's name is replaced. One op, queued under the lock, written in one transaction.
+        (new, updated, removed)."""
         with self._lock:
             puts, gone = [], []
             removed = 0
@@ -843,15 +836,15 @@ class SystemState:
             self.name = name
             self._sites_version += 1
             self._index_site_nacs()
-            # one write, so one transaction: a kill can't leave part of it in the file (the plan's envelope; R91-1)
+            # one write, so one transaction: a kill can't leave part of it in the file
             self._op(
                 Write("site_import", self.key, (self.system_row(), tuple(puts), tuple(gone)), True)
             )
             return new, len(sites) - new, removed
 
     def delete_sites(self, keys: Iterable[tuple[int, int, int]]) -> list[tuple[int, int, int]]:
-        """Del of sites (DESIGN-M4c section 8, Table H row 5): their rows removed, heard and imported; heard again a
-        site returns as heard, re-imported as imported. One op. The keys that had a row."""
+        """Del of sites: their rows removed, heard and imported; heard again a site returns as heard, re-imported as
+        imported. One op. The keys that had a row."""
         with self._lock:
             gone = []
             for key in keys:
@@ -899,8 +892,8 @@ class SystemState:
 
 _systems: dict[tuple[int, int], SystemState] = {}
 _registry_lock = threading.RLock()
-# False while the store loads (Table D): no table exists, the user's changes are refused (DESIGN-M4c 12.15b: the devices
-# running P25 are paused meanwhile), and a system the decoder confirms anyway gets its table at the load's end
+# False while the store loads: no table exists, the user's changes are refused (the devices running P25 are paused
+# meanwhile), and a system the decoder confirms anyway gets its table at the load's end
 _ready = True
 _confirmed: dict[tuple[int, int], float] = {}
 # Where ops and flushes go: the store's queue (READY), a counter of what isn't saved (READ_ONLY, FAILED), or nowhere
@@ -933,8 +926,8 @@ def ready() -> bool:
 
 
 def confirm(key: tuple[int, int], now: float) -> SystemState | None:
-    """The decoder confirmed the system (D6): its table, made if new, its heard times set (R49-4); None while the store
-    loads (the table comes at the load's end: R48-5)."""
+    """The decoder confirmed the system: its table, made if new, its heard times set; None while the store loads (the
+    table comes at the load's end)."""
     with _registry_lock:
         if not _ready:
             _confirmed[key] = now
@@ -945,20 +938,20 @@ def confirm(key: tuple[int, int], now: float) -> SystemState | None:
 
 
 class SystemDeleted(LookupError):
-    """A change aimed at a system deleted and not made again since (DESIGN-M4c Table J, S3)."""
+    """A change aimed at a system deleted and not made again since."""
 
 
 class DatabaseLoading(RuntimeError):
-    """A change while the P25 database loads: refused, never held (DESIGN-M4c 12.15b)."""
+    """A change while the P25 database loads: refused, never held."""
 
 
 def user(
     key: tuple[int, int], op: Callable[[SystemState], object], *, makes: bool = False
 ) -> object:
     """A user's change to the system `key` (its table made if new; its row written first when the file hasn't it:
-    `SystemState._op`): what `op` returned. Refused while the store loads (DatabaseLoading: nothing is held, 12.15b).
-    After the system's deletion only its D6 confirmation or an import naming it (`makes`) makes it again: an ordinary
-    change raises SystemDeleted (R97-1: checked here, where every change is applied, not only by its caller)."""
+    `SystemState._op`): what `op` returned. Refused while the store loads (DatabaseLoading: nothing is held). After the
+    system's deletion only the decoder's confirmation of it or an import naming it (`makes`) makes it again: an ordinary
+    change raises SystemDeleted (checked here, where every change is applied, not only by its caller)."""
     with _registry_lock:
         if not _ready:
             raise DatabaseLoading()
@@ -967,8 +960,8 @@ def user(
         return op(_make(key))
 
 
-# Deleted systems (DESIGN-M4c section 8): each key with its deletion's serial, so every decoder on one closes its calls
-# and confirms it again by D6 (Table J), which makes a new table with the defaults
+# Deleted systems: each key with its deletion's serial, so every decoder on one closes its calls and confirms it again
+# from its broadcasts, which makes a new table with the defaults
 _deleted: dict[tuple[int, int], int] = {}
 _deletion_serial = 0
 
@@ -978,8 +971,8 @@ def deletion_serial() -> int:
 
 
 def deleted(key: tuple[int, int]) -> bool:
-    """Deleted and not made again (by its next D6 confirmation, or an import naming it): a user's change aimed at the
-    system heard takes it for none until then (Table J), so it can't make the table again first (a paused device's
+    """Deleted and not made again (by the decoder's next confirmation of it, or an import naming it): a user's change
+    aimed at the system heard takes it for none until then, so it can't make the table again first (a paused device's
     decoder sees no chunk to reset at)."""
     return _gone(key)
 
@@ -995,10 +988,10 @@ def deleted_after(serial: int) -> tuple[set[tuple[int, int]], int]:
 
 
 def delete_system(key: tuple[int, int]) -> tuple[int, int, int] | None:
-    """Del of a system (DESIGN-M4c section 8, Table J, S3): everything that is the system's removed from memory at once
-    (its sites, talkgroups and units with their names and choices, its priority, NACs and row) and from the file in one
-    transaction, children first (I29). The sites, talkgroups and units it had; None for a system with no table. Refused
-    while the store loads (DatabaseLoading, 12.15b)."""
+    """Del of a system: everything that is the system's removed from memory at once (its sites, talkgroups and units
+    with their names and choices, its priority, NACs and row) and from the file in one transaction, children first. The
+    sites, talkgroups and units it had; None for a system with no table. Refused while the store loads
+    (DatabaseLoading)."""
     with _registry_lock:
         if not _ready:
             raise DatabaseLoading()
@@ -1012,7 +1005,7 @@ def _remove_system(key: tuple[int, int]) -> tuple[int, int, int] | None:
     counts = None
     if state is not None:
         with state._lock:
-            state.deleted = True  # nothing of it is written after the deletion (S3)
+            state.deleted = True  # nothing of it is written after the deletion
             counts = (len(state.sites), len(state._rows), len(state._units))
     sink = _sink
     if sink is not None:
@@ -1037,8 +1030,8 @@ def loading() -> None:
 def loaded(
     tables: dict[tuple[int, int], SystemState], sink: Callable[[Write], bool] | None
 ) -> None:
-    """The load's end (Table D "load done"): the tables published, and a table made for each system a decoder confirmed
-    meanwhile (a device run during the load anyway: D6); nothing else is replayed, since no change was held (12.15b)."""
+    """The load's end: the tables published, and a table made for each system a decoder confirmed meanwhile (a device
+    run during the load anyway); nothing else is replayed, since no change was held."""
     global _ready, _sink
     with _registry_lock:
         _systems.update(tables)
@@ -1048,7 +1041,7 @@ def loaded(
                 _make(key).heard_system(now)
         finally:
             _confirmed.clear()
-            _ready = True  # never left loading (R58-2)
+            _ready = True  # never left loading
 
 
 def flush_all() -> None:

@@ -83,7 +83,7 @@ def _results_markup(results: list[CheckResult]) -> str:
     lines = []
     for r in results:
         color = _STATUS_COLOR[r.status]
-        # summaries carry exception texts, paths, device names, the terminal's own reply: escaped (Q158)
+        # summaries carry exception texts, paths, device names, the terminal's own reply: escaped
         lines.append(f"[{color}]\\[{_MARKER[r.status]}][/] {r.name:<20} {escape(r.summary)}")
     return "\n".join(lines)
 
@@ -182,7 +182,7 @@ class _GlyphWaterfall(Widget):
 
 
 class DoctorApp(KittyHostMixin, App[None]):
-    # As the main app: the palette's Screenshot notice puts the downloads path into markup unescaped (R65-5)
+    # As the main app: the palette's Screenshot notice puts the downloads path into markup unescaped
     ENABLE_COMMAND_PALETTE = False
 
     CSS = """
@@ -448,14 +448,15 @@ class DoctorApp(KittyHostMixin, App[None]):
     def action_export(self) -> None:
         try:
             path = write_report(self._results)
-        except OSError as e:  # a config directory it can't write (Q166: it ended the doctor)
+        except OSError as e:
+            # a config directory it can't write (uncaught, it would end the doctor)
             logger.warning("doctor_export_failed error=%r", e)
             self.notify(escape(str(e)), title="Export failed", severity="error")
             return
         logger.info("doctor_export path=%s", path)
         self.notify(
             f"Diagnostics written to {escape(str(path))}", title="Exported"
-        )  # a toast parses markup (R65-1)
+        )  # a toast parses markup
 
     def action_copy_logs(self) -> None:
         lines = log_lines()

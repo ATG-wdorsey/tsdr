@@ -88,8 +88,8 @@ def needs_free_tuning(
 ) -> bool:
     """A demodulator that decodes channels across the capture (P25 following calls)
     keeps the capture on them, in free tuning, when it comes into service: chosen, restored with a saved
-    configuration, or started (review 52, R52-3). `before`, for a change of pipelines: only a change that brings it in
-    selects it, so a later squelch change or recording keeps a tuning mode chosen since (review 53, R53-4)."""
+    configuration, or started. `before`, for a change of pipelines: only a change that brings it in selects it, so a
+    later squelch change or recording keeps a tuning mode chosen since."""
     if tuning_mode != "center" or not caps.frequency_controllable or caps.provides_spectrum:
         return False
     return _free_tuning_demod(pipelines) and not (before is not None and _free_tuning_demod(before))
@@ -138,9 +138,7 @@ class SDREngine:
             self.event_bus.subscribe(SearchTuneEvent, self._on_search_tune)
             self.event_bus.subscribe(MemoriesChangedEvent, self._on_memories_changed)
             self._p25_lock = threading.Lock()
-            self._pause_lock = (
-                threading.Lock()
-            )  # set_paused's state: three threads may call it (L2)
+            self._pause_lock = threading.Lock()  # set_paused's state: three threads may call it
             self._p25_paused: list[str] = []  # paused for the P25 database's load (_on_p25_load)
             p25store.add_load_listener(self._on_p25_load)
 
@@ -338,9 +336,9 @@ class SDREngine:
 
     # While the P25 database loads (about a second, once per session) nothing may change it, the decoder's broadcasts
     # included: a P25 decoder that runs during the load has its device paused (Space's pause; a recording's reader waits
-    # instead), resumed at the load's end (DESIGN-M4c 12.15b, d). The store calls this: from a decoder's first batch
-    # (the pipeline worker's thread), and from its own thread at the end. One lock, so a pause can't land after the
-    # end's resume, and none once the load has ended (R99-1).
+    # instead), resumed at the load's end. The store calls this: from a decoder's first batch (the pipeline worker's
+    # thread), and from its own thread at the end. One lock, so a pause can't land after the end's resume, and none once
+    # the load has ended.
     def _on_p25_load(self, device_id: str | None) -> None:
         with self._p25_lock:
             if device_id is None:
@@ -362,9 +360,7 @@ class SDREngine:
         if context is None:
             return
         if context.device.capabilities.recording:
-            context.hold_reads = (
-                hold  # its reader waits: nothing of the recording is dropped (12.15d)
-            )
+            context.hold_reads = hold  # its reader waits: nothing of the recording is dropped
             self.event_bus.publish(
                 DeviceStateChangedEvent(
                     device_id=device_id,
@@ -393,7 +389,7 @@ class SDREngine:
             raise SDRException(f"Device {device_id} not found")
         context = self.devices[device_id]
         if reason is None:
-            # the user's own pause or resume: the P25 database's load leaves it as the user set it (R99-3)
+            # the user's own pause or resume: the P25 database's load leaves it as the user set it
             with self._p25_lock:
                 if device_id in self._p25_paused:
                     self._p25_paused.remove(device_id)
@@ -572,9 +568,9 @@ class SDREngine:
             changes["search"] = None
             logger.info("search_stopped device=%s reason=%s", device_id, stop_reason)
 
-        # A new span in a panned view keeps the dial where it is on the screen (Q148), whoever sets it: a zoom key, the
-        # mouse, `config --span`. Anchored on the view with the change's other parts applied, as if they came first (a
-        # new dial, its capture, a new rate: R111-1); a center given with the span wins.
+        # A new span in a panned view keeps the dial where it is on the screen, whoever sets it: a zoom key, the mouse,
+        # `config --span`. Anchored on the view with the change's other parts applied, as if they came first (a new
+        # dial, its capture, a new rate); a center given with the span wins.
         if "spectrum_span" in changes and "spectrum_center" not in changes:
             before = context.config.with_changes(**changes).with_changes(
                 spectrum_span=context.config.spectrum_span,
@@ -582,8 +578,8 @@ class SDREngine:
             )
             changes["spectrum_center"] = anchored_center(before, caps, changes["spectrum_span"])
 
-        # The full band has no pan (Q148): one there steered the next zoom away from the dial. Checked on the change's
-        # result: a span none or as wide as the band (a lower sample rate makes it so), or a pan set there.
+        # The full band has no pan: one there steered the next zoom away from the dial. Checked on the change's result:
+        # a span none or as wide as the band (a lower sample rate makes it so), or a pan set there.
         if changes.get("spectrum_center", context.config.spectrum_center) is not None:
             result = context.config.with_changes(**changes)
             lo, hi = full_view_range(result, caps)

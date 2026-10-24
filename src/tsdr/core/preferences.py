@@ -76,7 +76,7 @@ def restore_engine_config(prefs: dict[str, Any]) -> None:
         TypeError,
         ValueError,
         SDRException,
-    ) as e:  # a hand-edited value (Q170, O3): the rest at its defaults
+    ) as e:  # a hand-edited value: the rest at its defaults
         logger.warning("preferences_engine_invalid error=%r", e)
         storage.keep_copy(PREFERENCES_FILE, f"a value in [engine] couldn't be used ({e})")
 
@@ -92,8 +92,7 @@ def _restore_engine_values(engine_prefs: dict[str, Any]) -> None:
         )
     if engine_prefs.get("flac_level") in FLAC_LEVELS:
         get_engine().update_global_config(flac_level=int(engine_prefs["flac_level"]))
-    # a choice another version has: the engine's own value is used, and the file copied before a save drops it (R71-2,
-    # L70-2)
+    # a choice another version has: the engine's own value is used, and the file copied before a save drops it
     unknown = [
         f"{key} {engine_prefs[key]!r}"
         for key, choices in (
@@ -208,7 +207,7 @@ def restore_tuning_state(state: TuningState, prefs: dict[str, Any]) -> None:
         TypeError,
         ValueError,
         OverflowError,
-    ) as e:  # a hand-edited value (Q170, O3): the rest at its defaults
+    ) as e:  # a hand-edited value: the rest at its defaults
         logger.warning("preferences_tuning_invalid error=%r", e)
         storage.keep_copy(PREFERENCES_FILE, f"a value in [tuning] couldn't be used ({e})")
 
@@ -228,7 +227,7 @@ def _restore_tuning_values(state: TuningState, tuning: dict[str, Any]) -> None:
     prev = tuning.get("previous")
     if isinstance(prev, dict):
         previous = PreviousTuneState.model_validate(prev)
-        # saved by another version: an unknown mode drops it (A/B would apply it), unknown sub-settings go (round 69)
+        # saved by another version: an unknown mode drops it (A/B would apply it), unknown sub-settings go
         if not saved_values.mode_known(previous.spec.mode):
             storage.keep_copy(
                 PREFERENCES_FILE, f"A/B's mode {previous.spec.mode!r} isn't known to this version"
@@ -273,7 +272,7 @@ def _build_device_config(device: PersistedDevice) -> DeviceConfig | None:
     persisted = device.model_dump(exclude_none=True)
     kwargs = {k: persisted[k] for k in _DEVICE_CONFIG_FIELDS if k in persisted}
     if kwargs.get("spectrum_span") is None:
-        # The full band has no pan (Q148: one saved by an earlier version steered the next zoom away from the dial).
+        # The full band has no pan (one saved by an earlier version steered the next zoom away from the dial).
         kwargs.pop("spectrum_center", None)
     if "tuned_frequency" not in kwargs and "center_frequency" in kwargs:
         kwargs["tuned_frequency"] = kwargs["center_frequency"]
@@ -333,7 +332,7 @@ def restore_devices() -> None:
             config = _build_device_config(device)
             engine.add_device(device.id, device.type, params, config)
             logger.info("preferences_device_restored device=%s type=%s", device.id, device.type)
-        # SDRException: `add_device` raises ConfigurationError when the device can't be made (round 69)
+        # SDRException: `add_device` raises ConfigurationError when the device can't be made
         except (OSError, ConnectionError, ValueError, SDRException) as e:
             logger.warning("preferences_device_restore_failed device=%s error=%r", device.id, e)
             get_device_store().hold(device, f"couldn't be restored ({e})")

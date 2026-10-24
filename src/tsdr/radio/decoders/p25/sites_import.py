@@ -1,6 +1,5 @@
-"""A sites CSV read into each system's sites (DESIGN-M4c section 4): the documented format the RadioReference helper
-writes (`tools/rr_page_to_csv`), or anyone by hand. Pure: the console applies the result
-(`systems.SystemState.import_sites`).
+"""A sites CSV read into each system's sites: the documented format the RadioReference helper writes
+(`tools/rr_page_to_csv`), or anyone by hand. Pure: the console applies the result (`systems.SystemState.import_sites`).
 
 - **Columns** are found by the header row, case and spaces ignored. Required: `wacn, sysid, rfss, site, nac, name,
   county, control_channels_mhz, voice_channels_mhz`; optional `system_name`; any other column is ignored (the helper
@@ -8,11 +7,11 @@ writes (`tools/rr_page_to_csv`), or anyone by hand. Pure: the console applies th
 - **Values:** WACN (below 2^20) and system ID (below 2^12) in hex as RadioReference shows them; RFSS and site decimal,
   0-255; the NAC hex, below 2^12; the channel lists MHz values separated by `;`, each 136 to 1,000 MHz (P25's bands)
   with at most 6 decimals (kept in Hz).
-- **Required on every row:** WACN, system ID, RFSS, site, at least one control channel. **May be blank** (R84-2, the
-  real data): the NAC (unknown), the name, the county, the voice channels, the system name. Names cut at 255 characters,
+- **Required on every row:** WACN, system ID, RFSS, site, at least one control channel. **May be blank** (as in the real
+  data): the NAC (unknown), the name, the county, the voice channels, the system name. Names cut at 255 characters,
   control characters as spaces (as the talkgroup import's fields).
 - **The system's name:** the rows of one system that name it must agree; a blank cell names nothing; no row naming it
-  (or no `system_name` column) leaves it blank, which an import writes (R86-7).
+  (or no `system_name` column) leaves it blank, which an import writes.
 - **Refused, nothing imported:** a row with a value out of range or missing, a site given twice, systems whose rows
   disagree on the name; the reply names the lines. Several systems in one file are each imported.
 - **Encoding and delimiter:** as the talkgroup import (`rr_import.decode`; a tab in the header line means TSV).
@@ -60,13 +59,12 @@ def _header(text: str) -> tuple[list[str], str]:
 
 
 # A sites CSV's own columns, which no talkgroup export has: a header with them is read as a sites CSV, so one missing
-# another required column is refused naming it (R91-4)
+# another required column is refused naming it
 _DISTINCT = frozenset({"wacn", "control_channels_mhz"})
 
 
 def is_sites(raw: bytes) -> bool:
-    """Whether the file's header is a sites CSV's (its own columns): `p25 import` tells the two kinds apart by it
-    (DESIGN-M4c section 4)."""
+    """Whether the file's header is a sites CSV's (its own columns): `p25 import` tells the two kinds apart by it."""
     try:
         names, _ = _header(decode(raw))
     except csv.Error:

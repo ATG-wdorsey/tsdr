@@ -15,4 +15,4 @@ class EchoCommand(Command):
     def run(self, args: Namespace) -> str:
         if not args.words:
             return self.help_text()
-        return safe(" ".join(args.words))  # as typed (Q158)
+        return safe(" ".join(args.words))  # as typed

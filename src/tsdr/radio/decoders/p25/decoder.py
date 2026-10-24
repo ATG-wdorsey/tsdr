@@ -1,6 +1,6 @@
 """P25 decoder: the Phase 1 channel at the dial, a control channel or a voice
-channel, trunked or conventional (M3), and the calls a control channel grants, followed on a second
-channel inside the capture (M4); Phase 2 comes later.
+channel, trunked or conventional, and the calls a control channel grants, followed on a second
+channel inside the capture; Phase 2 comes later.
 
 IQ -> P25SymbolDemod (C4FM or CQPSK) -> dibits -> Phase1Framer (sync, NID, TSBKs, MBTs, voice
    data units) -> messages -> system state; LDUs' IMBE frames -> ImbeDecoder -> 8 kHz audio
@@ -8,14 +8,14 @@ IQ shifted to a granted channel -> a second P25Decoder (its voice at its dial) -
 
 A call heard at the dial starts with its first voice data unit and ends with a terminator or
 _VOICE_TIMEOUT_S without one. It plays unless it shows encryption: link control's encrypted flag,
-or an algorithm other than clear in the header or an LDU2 (the plan's rule G5); a call's first
-LDU1 may play before its first LDU2 shows the algorithm.
+or an algorithm other than clear in the header or an LDU2; a call's first LDU1 may play before its
+first LDU2 shows the algorithm.
 
 Following (the control channel at the dial): the decoder gets the whole capture, so a granted voice
 channel inside it is decoded beside the control channel, which keeps decoding (`voice_channel.py`).
 The channel is shifted to 0 Hz with the receiver's error the control channel measures (scaled to its
 frequency), so it starts centered; the second decoder's coarse search stays as a fallback. The calls
-are records (`calls.py`: one per call, by rule C1), the follower decides which one has the channel and
+are records (`calls.py`: one per call), the follower decides which one has the channel and
 when it ends (`follower.py`: FREE, WAIT, HOLD, HANG), and the system's talkgroups hold the choices and
 what was learned (`systems.py`). One call at a time; in the hang time after a transmission the channel
 goes to another call (the same talkgroup first within its hang time). An encrypted call is followed,
@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 # A snapshot lists up to this many calls, those heard within the last minute.
 _RECENT_CALLS = 8
-# The messages other than grants that name units (DESIGN-M4b 9.1)
+# The messages other than grants that name units
 _UNIT_MESSAGES = frozenset(
     {tsbk.UU_V_CH_GRANT, tsbk.GRP_AFF_RSP, tsbk.LOC_REG_RSP, tsbk.U_REG_RSP, tsbk.U_DE_REG_ACK}
 )
@@ -63,11 +63,11 @@ _ADJACENT_EXPIRY_S = 120.0
 # these multiples of it and the half steps between cover a receiver up to about +-3.3 kHz off. A
 # shift that has decoded is held longer (a fade) and tried again between the others. A block of any
 # NAC counts (the CRC proves the shift), NIDs don't: with up to 16 bit errors allowed they decode
-# from a signal half outside the channel filter (review 25: a signal 3 kHz off gave NIDs of NAC
+# from a signal half outside the channel filter (a signal 3 kHz off gave NIDs of NAC
 # 0xFFF that locked the channel's NAC). Nor does a block completed within _STEP_GUARD_S of a step:
 # its symbols came before it, nor one while the signal's mean frequency is _CENTER_MAX_HZ or more
 # from the shift: a shift 4800 Hz from the signal decodes a block now and then (the differential
-# detector can't see a turn per symbol), and must not hold the search (reviews 28, 29). An offset on
+# detector can't see a turn per symbol), and must not hold the search. An offset on
 # the edge between two shifts is the demod's (`_EDGE_ENTER`). Without a carrier in the channel (the
 # demod's two filters) the shift that decoded is held: _IDLE_RETRY_S once it has decoded on this
 # frequency (a voice channel that drops its carrier between calls keeps the shift for the next
@@ -82,18 +82,18 @@ _CENTER_MAX_HZ = 900.0
 # Decodes read farther than this from the shift move the shift a whole step toward them.
 _STEP_HZ = 900.0
 # Nothing decoded for _LOCATE_WAIT_S while the demod locates a transmission (`located_hz`) _STEP_HZ or more from the
-# shift, or half a step or more from where the reading puts it (the frame syncs haven't found it on its branch:
-# review 35, a reply at -1000 Hz read -750 beside a neighbor at 10 dB): the shift moves to the nearest whole step there,
-# where the frame syncs can find it (review 34: a reply 2 kHz from the shift the last transmitter left, beyond what the
-# timing loop follows, was lost while the shift was held). Once located for _LOCATE_FAR_S when _LOCATE_FAR_HZ or more
-# away (it can't decode where it is), else for _LOCATE_NEAR_S: nearer, it decodes where it is at a good C/N (a fresh
-# call at +900 Hz moved at once left the next reply, at -900 Hz, 2.1 kHz from the shift). Located nearer the same step
-# since (its reading wanders: a reply at -1200 Hz read -760 to -1210 at 10 dB), it still counts, and so it does across
-# chunks not located for up to _LOCATE_GAP_S (review 35: beside a 50 dB neighbor a reply was located in one chunk of two
-# or three, and the count, restarting at each, moved at 10 ms chunks never). The shift is the whole step nearest the
-# location (from a half-step trial too). Never more than half a step beyond the search's own range (_COARSE_STEPS;
-# +-3600 Hz centers a signal 3.3 kHz off): a neighbor 6.25 kHz away, its bump within reach of the locator (review 34,
-# when the locator looked around the shift), was decoded as this channel once the shift moved onto it (+-4800, +-6000).
+# shift, or half a step or more from where the reading puts it (the frame syncs haven't found it on its branch: a reply
+# at -1000 Hz read -750 beside a neighbor at 10 dB): the shift moves to the nearest whole step there, where the frame
+# syncs can find it (a reply 2 kHz from the shift the last transmitter left, beyond what the timing loop follows, was
+# lost while the shift was held). Once located for _LOCATE_FAR_S when _LOCATE_FAR_HZ or more away (it can't decode where
+# it is), else for _LOCATE_NEAR_S: nearer, it decodes where it is at a good C/N (a fresh call at +900 Hz moved at once
+# left the next reply, at -900 Hz, 2.1 kHz from the shift). Located nearer the same step since (its reading wanders: a
+# reply at -1200 Hz read -760 to -1210 at 10 dB), it still counts, and so it does across chunks not located for up to
+# _LOCATE_GAP_S (beside a 50 dB neighbor a reply was located in one chunk of two or three, and the count, restarting at
+# each, moved at 10 ms chunks never). The shift is the whole step nearest the location (from a half-step trial too).
+# Never more than half a step beyond the search's own range (_COARSE_STEPS; +-3600 Hz centers a signal 3.3 kHz off): a
+# neighbor 6.25 kHz away, its bump within reach of the locator (when the locator looked around the shift), was decoded
+# as this channel once the shift moved onto it (+-4800, +-6000).
 _LOCATE_WAIT_S = 0.25
 _LOCATE_FAR_HZ = 1500.0
 _LOCATE_FAR_S = 0.1
@@ -138,7 +138,7 @@ _LOG_CALLS = 64
 
 
 def rate_text(rate: float) -> str:
-    """A sample rate a fit needs, in MS/s, rounded up to the tenth, never below the need (review 56, R56-2)."""
+    """A sample rate a fit needs, in MS/s, rounded up to the tenth, never below the need."""
     return f"{math.ceil(round(rate / 1e5, 6)) / 10:.1f}"
 
 
@@ -173,7 +173,7 @@ class P25Voice:
 
     @property
     def encrypted(self) -> bool:
-        """Muted: its algorithm decides once shown, clear playing whatever the flags say (D8); before, a flag
+        """Muted: its algorithm decides once shown, clear playing whatever the flags say; before, a flag
         mutes (link control's, or its grant's)."""
         if self.algid is None:
             return self.flagged or self.granted_encrypted
@@ -198,7 +198,7 @@ class P25LogEntry:
     known), not_followed (its talkgroup isn't), busy (another call held the channel), outside (the
     capture), no_voice (followed, no voice came), muted (followed, its voice encrypted but left before
     its algorithm showed), unknown (its channel's frequency never known), tdma (a Phase 2 channel:
-    M5)."""
+    not followed yet)."""
 
     start: float
     end: float
@@ -210,7 +210,7 @@ class P25LogEntry:
     algid: int | None = None
     kid: int | None = None
     # The system it was heard on (WACN, system ID), None while unknown: the log outlives retunes, and
-    # a talkgroup number means something else on another system (review 41, R41-2).
+    # a talkgroup number means something else on another system.
     system: tuple[int, int] | None = None
     cid: int = 0  # the call's serial
     nac: int | None = None  # the control channel's NAC when the call was first heard
@@ -244,7 +244,7 @@ class P25Snapshot:
     voice: P25Voice | None = None  # the call at the dial (or followed), while it lasts
     voice_frames: int = 0  # LDUs decoded
     channels: tuple[P25Channel, ...] = ()  # the active calls
-    # (the talkgroups are read from `systems.system_for(wacn, sysid)` directly, at the panel's own pace: 10.2)
+    # (the talkgroups are read from `systems.system_for(wacn, sysid)` directly, at the panel's own pace)
     follow_new: bool = True
     following: P25Following | None = None
     log: tuple[P25LogEntry, ...] = ()  # the latest calls ended, oldest first
@@ -254,15 +254,12 @@ class P25Snapshot:
     site_span: tuple[int, int] | None = None
     # `fit()` while the site's channels heard don't all fit the capture: the panel's advice, as `p25 fit` and `c` place
     # it
-    fit: placement.Advice | None = (
-        None  # the site's channels don't all fit the capture: what to do (R88-5)
-    )
+    fit: placement.Advice | None = None  # the site's channels don't all fit the capture: what to do
     sample_rate: float = 0.0  # the capture's
     channel_kind: str | None = None  # the dial's: control, voice, data; None without a NID for 3 s
     cc_hz: int | None = None  # the site's control channel, as its broadcasts name it
     dial_hz: int | None = None
-    # The device's, for the systems view's "would hold" (DESIGN-M4c section 7, 12.16c): its LO shows in its capture;
-    # its capture can move
+    # The device's, for the systems view's "would hold": its LO shows in its capture; its capture can move
     zero_if: bool = False
     capture_movable: bool = True
     # The site decoded (its system ID, RFSS, site) and `site_channels()`: choosing it holds its channels heard too
@@ -278,7 +275,7 @@ class P25Decoder(Demodulator):
     MESSAGE_TYPE = "p25"
     HAS_TEXT = True
     FIXED_CHANNEL_BANDWIDTH = 12_500.0
-    FREE_TUNING = True  # D7: the capture stays on the site, the dial on its control channel
+    FREE_TUNING = True  # the capture stays on the site, the dial on its control channel
     _SNAPSHOT_INTERVAL = 0.5
 
     @property
@@ -307,16 +304,16 @@ class P25Decoder(Demodulator):
         self._log: collections.deque[P25LogEntry] = collections.deque(maxlen=_LOG_CALLS)
         self._dirty = False
         self._reset_state()
-        # its first batch: its device paused while the database loads (DESIGN-M4c 12.15b)
+        # its first batch: its device paused while the database loads
         self._first_batch = follow
         if follow:
-            p25store.started()  # the first P25 decoder opens the database (Table D)
+            p25store.started()  # the first P25 decoder opens the database
 
     def _reset_system(self) -> None:
         """What belongs to the system on the channel."""
         if hasattr(self, "_wacn"):
             self._close_calls("system")  # into the log, each with its own system
-        self._follower.hang = None  # R52-2: a system inherits nothing, its hang talkgroup included
+        self._follower.hang = None  # a system inherits nothing, its hang talkgroup included
         self._tracker.recent.clear()
         self._reports.clear()
         self._plan = tsbk.ChannelPlan()
@@ -328,10 +325,10 @@ class P25Decoder(Demodulator):
         # (sysid, rfss, site) -> (channel, flags, last heard)
         self._adjacent: dict[tuple[int, int, int], tuple[int, int, float]] = {}
         self._cc_channel: int | None = None  # the control channel's own, from its broadcasts
-        # D6: a key one NET_STS_BCST named, not (yet) the system's: the next broadcast confirms it or forgets it
+        # a key one NET_STS_BCST named, not (yet) the system's: the next broadcast confirms it or forgets it
         self._candidate: tuple[int, int] | None = None
         # every channel granted (Hz), and of them the Phase 1 (FDMA) ones: the site's channels heard, for its placement
-        # (placement.py: the Phase 2 ones only kept off the LO until M5, as M4b's R57-5)
+        # (placement.py: the Phase 2 ones only kept off the LO until Phase 2 calls are followed)
         self._heard_hz: frozenset[int] = frozenset()
         self._heard_fdma: frozenset[int] = frozenset()
         self._dirty = True
@@ -379,15 +376,15 @@ class P25Decoder(Demodulator):
         self._agc = VoiceAGC(max_gain=_AGC_MAX_GAIN, start_gain=_AGC_START_GAIN, peak=_AGC_PEAK)
 
     def _check_deletions(self) -> None:
-        """A system deleted (DESIGN-M4c section 8, Table J): when it is this decoder's, its calls close into the log and
-        D6 confirms it again, which makes a new table with the defaults. A key heard once has no table yet."""
+        """A system deleted: when it is this decoder's, its calls close into the log and two broadcasts confirm it
+        again, which makes a new table with the defaults. A key heard once has no table yet."""
         if systems.deletion_serial() != self._deletions_seen:
             deleted, self._deletions_seen = systems.deleted_after(self._deletions_seen)
             if self._system() in deleted:
                 self._reset_system()
 
     def demodulate(self, iq_samples: np.ndarray, capture_utc_s: float) -> None:
-        self._chunk_ended = []  # R52-4: this chunk's ended transmissions only
+        self._chunk_ended = []  # this chunk's ended transmissions only
         if self._first_batch:
             self._first_batch = False
             p25store.running(self.radio)  # the stage has named its device by now
@@ -450,9 +447,8 @@ class P25Decoder(Demodulator):
         self._status = self._build_status()
 
     def _voice_timeout(self, now: float) -> None:
-        """The call at the dial ends _VOICE_TIMEOUT_S after its last voice data unit, its terminator lost (C4: a
-        negative elapsed time too). Its own method, so the sequence grid's scripted second channel runs it (Q152,
-        O1)."""
+        """The call at the dial ends _VOICE_TIMEOUT_S after its last voice data unit, its terminator lost (a negative
+        elapsed time too). Its own method, so a test can drive it."""
         if self._voice is not None and not 0.0 <= now - self._voice.last_heard <= _VOICE_TIMEOUT_S:
             self._end_voice("timeout")
 
@@ -506,7 +502,7 @@ class P25Decoder(Demodulator):
                 and old.algid not in (None, voice.ALGID_CLEAR)
             ):
                 # Another talker, its header and the last one's terminator lost: an encrypted transmission's algorithm
-                # isn't this one's (D10; never a clear one's, which would only mute: the owner's "favor playing").
+                # isn't this one's (never a clear one's, which would only mute: the owner's "favor playing").
                 changes.update(algid=None, kid=None)
             options = lc.service_options
             if options is not None:  # flags not given leave what is known as it is
@@ -738,7 +734,7 @@ class P25Decoder(Demodulator):
         if msg.opcode == tsbk.NET_STS_BCST:
             self._net_sts((f["wacn"], f["sysid"]), f["channel"], now)
         elif msg.opcode == tsbk.RFSS_STS_BCST:
-            # its system ID must be the key's (3.1): it never names the system
+            # its system ID must be the key's: it never names the system
             if self._sysid is None or f["sysid"] == self._sysid:
                 self._set_system(now, rfss=f["rfss"], site=f["site"], cc_channel=f["channel"])
                 self._site_sysid = f["sysid"]
@@ -765,9 +761,9 @@ class P25Decoder(Demodulator):
                 self._grant(f["group2"], f["channel2"], None, None, now)
 
     def _unit_message(self, opcode: int, f: dict[str, int], now: float) -> None:
-        """9.1's messages other than grants, with a confirmed system (Table G rows 1-2): the units they name heard; an
-        accepted affiliation's talkgroup and site, an accepted registration's site. The site of a message for this
-        site is this control channel's, once RFSS_STS_BCST has named it (R47-11)."""
+        """The messages other than grants that name units, with a confirmed system: the units they name heard; an
+        accepted affiliation's talkgroup and site, an accepted registration's site. The site of a message for this site
+        is this control channel's, once RFSS_STS_BCST has named it."""
         table = self._table()
         if table is None:
             return
@@ -795,9 +791,9 @@ class P25Decoder(Demodulator):
             table.unit_heard(f["source_id"], now)
 
     def _net_sts(self, key: tuple[int, int], channel: int, now: float) -> None:
-        """D6 (DESIGN-M4b 3.1): the system is confirmed when two NET_STS_BCSTs in a row name it (one block passing its
-        CRC by chance can't make a system); a different key confirmed while one is current is a system change, every
-        call closing into the log under the old system; the current key named again forgets a key heard once."""
+        """The system is confirmed when two NET_STS_BCSTs in a row name it (one block passing its CRC by chance can't
+        make a system); a different key confirmed while one is current is a system change, every call closing into the
+        log under the old system; the current key named again forgets a key heard once."""
         current = self._system()
         if key == current:
             self._candidate = None
@@ -809,11 +805,11 @@ class P25Decoder(Demodulator):
             return
         self._candidate = None
         if current is not None:
-            self._reset_system()  # Table B row 15
+            self._reset_system()  # a system change: every call closes into the log
         self._wacn, self._sysid = key
         if self._site_sysid != key[1]:
-            # a site named before any system was known is this one's only with its system ID (3.1): not a unit's
-            # site, nor shown, when another system's broadcast named it
+            # a site named before any system was known is this one's only with its system ID: not a unit's site, nor
+            # shown, when another system's broadcast named it
             self._rfss = self._site = self._site_sysid = None
         self._dirty = True
         systems.confirm(key, now)  # its table (made, or at the store's load's end), its heard times
@@ -835,7 +831,7 @@ class P25Decoder(Demodulator):
         self, group: int, channel: int, svcopts: int | None, source: int | None, now: float
     ) -> None:
         """A grant (svcopts given: 0x00, MBT 0x00, 0x03) or an update (svcopts None: 0x02): the call it belongs to
-        (`calls.py`, rule C1), the talkgroup heard, the report."""
+        (`calls.py`), the talkgroup heard, the report."""
         resolved = self._plan.resolve(channel)
         call, new = self._tracker.message(
             self._system(), group, channel, svcopts, source, now, resolved
@@ -855,7 +851,7 @@ class P25Decoder(Demodulator):
             flagged = None if svcopts is None else bool(svcopts & tsbk.SVC_ENCRYPTED)
             table.heard(group, now, new, flagged, self._nac)
             if source is not None:
-                # 9.1: its talker heard, a transmission once per call and unit; never the site (a wide-area grant)
+                # its talker heard, a transmission once per call and unit; never the site (a wide-area grant)
                 table.unit_heard(source, now, group=group, transmission=self._counted(call, source))
         reason = self._reports.reason(call, source, now)
         if reason is not None:
@@ -863,7 +859,7 @@ class P25Decoder(Demodulator):
 
     @staticmethod
     def _counted(call: CallRecord, unit: int) -> bool:
-        """Whether this is the first time `unit` talks in `call` that a table records (3.4: once per call and unit)."""
+        """Whether this is the first time `unit` talks in `call` that a table records (once per call and unit)."""
         if not systems.is_unit(unit) or unit in call.counted:
             return False
         call.counted.add(unit)
@@ -920,39 +916,39 @@ class P25Decoder(Demodulator):
 
     def _state(self) -> systems.SystemState | None:
         """The confirmed system's table: None before the broadcasts confirm it, and while the database loads (nothing is
-        followed then: Table B row 17)."""
+        followed then)."""
         system = self._system()
         return None if system is None else systems.get(*system)
 
     def _table(self) -> systems.SystemState | None:
-        """The table to record in: none while a different key has been heard once and not confirmed (D6: nothing is
+        """The table to record in: none while a different key has been heard once and not confirmed (nothing is
         written to any table meanwhile)."""
         return None if self._candidate is not None else self._state()
 
     def _cc_hz(self) -> int | None:
-        channel = self._cc_channel  # once: `fit()` reads it on the main thread (review 57, R57-4)
+        channel = self._cc_channel  # once: `fit()` reads it on the main thread
         resolved = self._plan.resolve(channel) if channel is not None else None
         return resolved[0] if resolved is not None else None
 
     def _dial(self) -> int | None:
         """The dial's frequency: as tuned, else the control channel's own (from its broadcasts)."""
-        dial = self._dial_hz  # once (R57-4)
+        dial = self._dial_hz  # once
         return dial if dial is not None else self._cc_hz()
 
     def _capture(self) -> tuple[float, float] | None:
         dial = self._dial()
         if dial is None:
             return None
-        center = self._center_hz  # once (R57-4)
+        center = self._center_hz  # once
         if center is None:
             center = dial
         half = _CAPTURE_USABLE * self.sample_rate
         return (center - half, center + half)
 
     def site_channels(self) -> tuple[int, frozenset[int], frozenset[int]] | None:
-        """The site being decoded, for its placement (DESIGN-M4c section 5; any thread): (the dial, its channels: the
-        control channel, the Phase 1 channels granted, and the site's imported control and voice channels when it was
-        imported; the other channels granted, kept off the LO only: 12.12); None while the dial is unknown."""
+        """The site being decoded, for its placement (any thread): (the dial, its channels: the control channel, the
+        Phase 1 channels granted, and the site's imported control and voice channels when it was imported; the other
+        (Phase 2) channels granted, kept off the LO only); None while the dial is unknown."""
         dial = self._dial()
         if dial is None:
             return None
@@ -961,7 +957,7 @@ class P25Decoder(Demodulator):
         if cc is not None:
             channels.add(cc)
         state = self._state()
-        rfss, site_n, sysid = self._rfss, self._site, self._site_sysid  # once (R57-4)
+        rfss, site_n, sysid = self._rfss, self._site, self._site_sysid  # once
         site = (
             state.sites.get((sysid, rfss, site_n))
             if state is not None and sysid is not None and rfss is not None and site_n is not None
@@ -973,10 +969,10 @@ class P25Decoder(Demodulator):
         return dial, frozenset(channels), frozenset(self._heard_hz - channels)
 
     def fit(self) -> placement.Advice | None:
-        """What the panel suggests (any thread): R88-5's advice for the site at the capture's rate, on this device (its
+        """What the panel suggests (any thread): the advice for the site at the capture's rate, on this device (its
         `zero_if`, rates and `max_sample_rate`, set by the stage); None while the dial or the capture is unknown, and
         when the site's channels of the band all fit the capture (checked first: the advice's placements are kept off
-        the pipeline thread's snapshots then, R95-5)."""
+        the pipeline thread's snapshots then)."""
         site, capture = self.site_channels(), self._capture()
         if site is None or capture is None:
             return None
@@ -1034,7 +1030,7 @@ class P25Decoder(Demodulator):
         f = self._follower
         if f.call is not None:
             self._feed(iq, now, state)
-        if state is not None:  # no system named yet: nothing taken (nor in M4a)
+        if state is not None:  # no system named yet: nothing taken
 
             def choose() -> CallRecord | None:
                 return f.choose(
@@ -1043,7 +1039,8 @@ class P25Decoder(Demodulator):
                     lambda c: self._verdict(c, state),
                     self._tracker.moved,
                     lambda c: c.group == state.priority,
-                    lambda c: not self._mute_flag(c, state),  # playable: section 8
+                    # playable: its grant's flag doesn't mute it
+                    lambda c: not self._mute_flag(c, state),
                 )
 
             for _ in range(_TAKES_PER_CHUNK):
@@ -1051,8 +1048,8 @@ class P25Decoder(Demodulator):
                 if best is None:
                     break
                 if f.call is not None:
-                    # the priority talkgroup's call pauses it (Table B row 2); another call wanting the channel takes it
-                    # in its hang time (row 1)
+                    # the priority talkgroup's call pauses it; another call wanting the channel takes it in its
+                    # hang time
                     self._stop("preempted" if f.preempts(best) else "yielded")
                 self._take(best, now, state)
                 self._feed(iq, now, state)
@@ -1081,24 +1078,24 @@ class P25Decoder(Demodulator):
 
     @staticmethod
     def _mute_flag(call: CallRecord, state: systems.SystemState | None) -> bool:
-        """The call's grant flags encryption, and its talkgroup's flag isn't known wrong (R47-4)."""
+        """The call's grant flags encryption, and its talkgroup's flag isn't known wrong."""
         row = state.get(call.group) if state is not None else None
         return call.flagged and not (row is not None and row.flag_wrong)
 
     def _feed(self, iq: np.ndarray, now: float, state: systems.SystemState | None) -> None:
         """The capture shifted to the call followed, through the second channel; its audio and texts join this
-        decoder's unless the follower drops them (4.3 step 2)."""
+        decoder's unless the follower drops them."""
         f, channel = self._follower, self._channel
         call = f.call
         assert call is not None and channel is not None
         mute = self._mute_flag(call, state)
         if mute != channel.muted_by_flag:
-            channel.set_mute_flag(mute)  # D5: a grant's flag arriving after the take
+            channel.set_mute_flag(mute)  # a grant's flag arriving after the take
         report = channel.feed(iq, now)
         table = self._table()
         for v in report.voices:
             if v.group == call.group and systems.is_unit(v.source):
-                # C2: its own voice names its talker, before the choice is read
+                # its own voice names its talker, before the choice is read
                 talker = cast(int, v.source)
                 call.source = talker
                 call.talkers.add(talker)
@@ -1161,7 +1158,7 @@ class P25Decoder(Demodulator):
                 nac=call.nac,
             )
         )
-        # 9.4: its activity log row (queued: the pipeline thread never waits on the file)
+        # its activity log row (queued: the pipeline thread never waits on the file)
         activity_log.get().row(self.radio, self._log[-1], tuple(sorted(call.talkers)))
         self._dirty = True
 
@@ -1307,8 +1304,8 @@ class P25Decoder(Demodulator):
         return self._status
 
     def close(self) -> None:
-        """Leaving P25 mode, or exit (Table B row 18): the call followed ends, every call goes in the log, and what was
-        heard is flushed to the database."""
+        """Leaving P25 mode, or exit: the call followed ends, every call goes in the log, and what was heard is flushed
+        to the database."""
         if self._channel is None:
             return  # the second channel's own decoder
         self._close_calls("closed")

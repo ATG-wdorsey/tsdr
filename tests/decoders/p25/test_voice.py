@@ -208,8 +208,8 @@ def test_a_call_after_a_quiet_channel_decodes_from_its_start(speech: list[np.nda
 
 def test_calls_on_the_edge_between_two_shifts(speech: list[np.ndarray]) -> None:
     # 600 Hz below the channel center the fourth-power estimate sits on the end of its range: read
-    # plainly it jumps between the two ends and a call lost most of its frames (review 31: 5 of 30).
-    # The same transmitter keying up again after a pause finds the side it was read on.
+    # plainly it jumps between the two ends and a call lost most of its frames (5 of 30). The same
+    # transmitter keying up again after a pause finds the side it was read on.
     first = synth.c4fm(_call_dibits(NAC, speech, 30))
     second = synth.c4fm(_call_dibits(NAC, speech, 6))
     quiet = np.zeros(int(1.0 * synth.RATE), dtype=np.complex64)
@@ -241,10 +241,10 @@ def test_a_reply_from_another_radio(
     speech: list[np.ndarray], call_hz: int, reply_hz: int, gap_s: float
 ) -> None:
     # A call, then a short reply from a radio elsewhere on the channel. The fourth-power estimate
-    # reads +900 Hz as -300: the reply must be read on its own branch (reviews 32-34: -100 Hz read as
-    # +1100, -300 as +900, +800 as -400, -900 after +900 as +1500, each reply lost whole). After +1000
-    # the shift follows the call to +1200, and a reply at -1000 is 2.2 kHz from it, beyond what the
-    # timing follows: the shift must find it (review 34).
+    # reads +900 Hz as -300: the reply must be read on its own branch (-100 Hz read as +1100, -300 as
+    # +900, +800 as -400, -900 after +900 as +1500, each reply lost whole). After +1000 the shift
+    # follows the call to +1200, and a reply at -1000 is 2.2 kHz from it, beyond what the timing
+    # follows: the shift must find it.
     first = synth.c4fm(_call_dibits(NAC, speech, 8))
     second = synth.c4fm(_call_dibits(NAC, speech, 2))
     start = len(first) + int(gap_s * synth.RATE)
@@ -265,10 +265,10 @@ def test_a_reply_from_another_radio(
 
 
 def test_a_reply_beside_a_strong_neighbor(speech: list[np.ndarray]) -> None:
-    # As above, +900 Hz then -900, beside a C4FM neighbor 50 dB stronger 12.5 kHz below the reply,
-    # in 10 ms chunks. The neighbor's skirt fills the valley beside the reply to within 4-5 dB of its
+    # As above, +900 Hz then -900, beside a C4FM neighbor 50 dB stronger 12.5 kHz below the reply, in
+    # 10 ms chunks. The neighbor's skirt fills the valley beside the reply to within 4-5 dB of its
     # top, so the reply 2.1 kHz from the shift that followed the call was located only now and then,
-    # and the shift never went to it (review 35).
+    # and the shift never went to it.
     first = synth.c4fm(_call_dibits(NAC, speech, 8))
     second = synth.c4fm(_call_dibits(NAC, speech, 4))
     start = len(first) + int(synth.RATE)
@@ -293,7 +293,7 @@ def test_a_reply_beside_a_strong_neighbor(speech: list[np.ndarray]) -> None:
 def test_a_reply_across_the_whole_range(speech: list[np.ndarray]) -> None:
     # A call at -2400 Hz, then a reply at +2400: both within the range the search covers, but the
     # reply is 4.8 kHz from the shift the call left. Looked for around that shift rather than the
-    # dial, it was never located, and the whole reply was lost (review 36).
+    # dial, it was never located, and the whole reply was lost.
     first = synth.c4fm(_call_dibits(NAC, speech, 8))
     second = synth.c4fm(_call_dibits(NAC, speech, 4))
     start = len(first) + int(synth.RATE)

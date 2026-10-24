@@ -47,7 +47,7 @@ def _snapshot(system, groups, now=100.0) -> P25Snapshot:
 
 
 def test_the_cursor_holds_its_rows_key() -> None:
-    # Reviews 38 F2, 39 F1: rows come and go and reorder under the cursor.
+    # Rows come and go and reorder under the cursor.
     systems.clear()
     p = P25PanelState()
     p.update(_snapshot(A, [1001, 2002, 3003]))
@@ -63,7 +63,7 @@ def test_the_cursor_holds_its_rows_key() -> None:
 
 
 def test_a_confirmation_acts_on_the_system_captured_at_its_key() -> None:
-    # D3: `n`, then a retune to another system, then `y`: the first system's talkgroups go, not the second's.
+    # `n`, then a retune to another system, then `y`: the first system's talkgroups go, not the second's.
     systems.clear()
     p = P25PanelState()
     p.update(_snapshot(A, [1001]))
@@ -72,13 +72,13 @@ def test_a_confirmation_acts_on_the_system_captured_at_its_key() -> None:
     p.key("y", now=1.0)
     assert not systems.system_for(*A).follows(1001) and systems.system_for(*B).follows(1001)
     p.key("a", now=2.0)
-    # any other key cancels and does nothing else (R44-8)
+    # any other key cancels and does nothing else
     assert p.key("down", now=2.5) == "P25: cancelled"
     assert p.pending is None and systems.system_for(*B).follow_new
 
 
 def test_tab_re_anchors_the_cursor_on_the_row_shown() -> None:
-    # D4 (Q146): the cursor's row gone while the panel hadn't the keys; Tab makes the row shown its key.
+    # the cursor's row gone while the panel hadn't the keys; Tab makes the row shown its key.
     systems.clear()
     p = P25PanelState()
     p.update(_snapshot(A, [1001, 2002]))

@@ -20,18 +20,16 @@ logger = logging.getLogger(__name__)
 
 # What the user must be told about tsdr's files (a file read badly, a save refused or failed): handed to the app's hook
 # (the status line and the console), held while there is none (before the app mounts, after it unmounts; `__main__`
-# prints what is still held after the TUI closes). Q166, Q170.
+# prints what is still held after the TUI closes).
 _notices: list[str] = []
-_NOTICES_HELD_MAX = (
-    50  # held without a screen (headless, after exit): the first ones, then a count (R69-3)
-)
+_NOTICES_HELD_MAX = 50  # held without a screen (headless, after exit): the first ones, then a count
 _notices_dropped = 0
 _notice_hook: Callable[[str], bool] | None = (
-    None  # False: it couldn't take the notice (the app closing: R69-13)
+    None  # False: it couldn't take the notice (the app closing)
 )
-_notice_lock = threading.Lock()  # a thread's notice while the app mounts (L69-2)
-_unshown: list[str] = []  # taken by the hook, not yet shown: printed at exit if never shown (R71-3)
-_failing: set[Path] = set()  # files whose last save failed: one notice until one succeeds (R69-3)
+_notice_lock = threading.Lock()  # a thread's notice while the app mounts
+_unshown: list[str] = []  # taken by the hook, not yet shown: printed at exit if never shown
+_failing: set[Path] = set()  # files whose last save failed: one notice until one succeeds
 _protected: set[Path] = set()  # files read badly this session: no save writes over them
 _copied: set[Path] = set()  # files a copy was kept of this session
 _refused: set[Path] = set()  # protected files whose refused save was shown
@@ -47,7 +45,7 @@ def set_notice_hook(hook: Callable[[str], bool] | None) -> None:
 
 
 def take_notices() -> list[str]:
-    """What the user hasn't been shown: the notices held, and those the app took but never showed (R71-3)."""
+    """What the user hasn't been shown: the notices held, and those the app took but never showed."""
     with _notice_lock:
         return _take()
 
@@ -69,7 +67,7 @@ def notice(text: str) -> None:
 
 
 def notice_shown(text: str) -> None:
-    """The app has shown `text` (its handler, after the hook's message: R71-3)."""
+    """The app has shown `text` (its handler, after the hook's message)."""
     with _notice_lock, contextlib.suppress(ValueError):
         _unshown.remove(text)
 
@@ -78,7 +76,7 @@ def _notice(text: str) -> None:
     global _notices_dropped
     with _notice_lock:
         hook = _notice_hook
-        # held until the app shows it: a message taken as the app closes never is (R71-3)
+        # held until the app shows it: a message taken as the app closes never is
         if hook is not None:
             _unshown.append(text)
     if hook is not None:
@@ -95,7 +93,7 @@ def _notice(text: str) -> None:
 
 def _save_failed(path: Path, error: OSError) -> None:
     logger.error("storage_save_failed path=%s error=%r", path, error)
-    if path not in _failing:  # a flush that keeps failing says so once (R69-3)
+    if path not in _failing:  # a flush that keeps failing says so once
         _failing.add(path)
         _notice(f"Not saved: {path.name} ({error.strerror or error})")
 
@@ -111,13 +109,12 @@ def _real(path: Path) -> Path:
 
 def _resolved(path: Path) -> Path:
     """`path` with its links resolved, for a write or a move: only a missing part is passed over (a new file). Any other
-    error raises, so a link whose lookup failed is never taken for a file and replaced (R71-1's class)."""
+    error raises, so a link whose lookup failed is never taken for a file and replaced."""
     return Path(os.path.realpath(path, strict=os.path.ALLOW_MISSING))
 
 
 def _keys(path: Path) -> set[Path]:
-    """A protection is kept under the path as given and as resolved: it never rests on one resolution (R71-1's
-    class)."""
+    """A protection is kept under the path as given and as resolved: it never rests on one resolution."""
     return {Path(os.path.abspath(path)), _real(path)}
 
 
@@ -130,7 +127,7 @@ def _protect(path: Path, text: str) -> None:
 
 
 def _refused_save(path: Path) -> bool:
-    """A file read badly this session isn't saved over (Q170: R68-2, L4)."""
+    """A file read badly this session isn't saved over."""
     keys = _keys(path)
     if keys.isdisjoint(_protected):
         return False
@@ -142,10 +139,10 @@ def _refused_save(path: Path) -> bool:
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
-    """`data` replaces the file whole or not at all (Q166, R67-1/O1): a temporary file beside it, flushed and synced,
-    then renamed onto it. A failure leaves the old file as it was. A symlink is followed (it stays a link). The
-    temporary file is made private (`mkstemp`: 0600, a name of its own) and takes the file's mode before any data is
-    written (R68-5); a new file stays 0600."""
+    """`data` replaces the file whole or not at all: a temporary file beside it, flushed and synced, then renamed onto
+    it. A failure leaves the old file as it was. A symlink is followed (it stays a link). The temporary file is made
+    private (`mkstemp`: 0600, a name of its own) and takes the file's mode before any data is written; a new file stays
+    0600."""
     target = _resolved(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
@@ -167,8 +164,7 @@ def _write_atomic(path: Path, data: bytes) -> None:
 
 def _reserve(target: Path) -> tuple[Path, int]:
     """A free name beside `target` for a kept file, made exclusively (0600) and opened for writing: a second one in
-    the same second takes the next (R68-3), and nothing else is ever replaced by it, even when a lookup fails (R71-1).
-    """
+    the same second takes the next, and nothing else is ever replaced by it, even when a lookup fails."""
     base = f"{target.name}.unreadable-{time.strftime('%Y%m%d-%H%M%S')}"
     kept, n = target.with_name(base), 2
     while True:
@@ -179,8 +175,8 @@ def _reserve(target: Path) -> tuple[Path, int]:
 
 
 def _set_aside(path: Path, error: Exception) -> None:
-    """A file that can't be parsed is renamed aside (a symlink's target, so the link then points at the fresh file:
-    R68-4), and the next save writes a fresh one. One that can't be renamed is protected for the session (L4)."""
+    """A file that can't be parsed is renamed aside (a symlink's target, so the link then points at the fresh file),
+    and the next save writes a fresh one. One that can't be renamed is protected for the session."""
     kept: Path | None = None
     try:
         target = _resolved(path)
@@ -200,14 +196,13 @@ def _set_aside(path: Path, error: Exception) -> None:
 
 
 def _shown(kept: Path) -> str:
-    """A kept file's name, or its full path when it isn't in the config folder (a symlink's target: R69-6)."""
+    """A kept file's name, or its full path when it isn't in the config folder (a symlink's target)."""
     return kept.name if kept.parent == _real(config_dir()) else str(kept)
 
 
 def keep_copy(filename: str, why: str) -> None:
-    """Part of a file couldn't be used (a wrong shape, a bad entry or value, a setting this version doesn't know:
-    Q170): the file as it was is copied aside, once a session, before a save writes the rest over it. Each reason is
-    shown (R69-10)."""
+    """Part of a file couldn't be used (a wrong shape, a bad entry or value, a setting this version doesn't know): the
+    file as it was is copied aside, once a session, before a save writes the rest over it. Each reason is shown."""
     target = _real(config_dir() / filename)
     if target in _copied:
         kept_as = (
@@ -220,12 +215,12 @@ def keep_copy(filename: str, why: str) -> None:
     kept: Path | None = None
     try:
         try:
-            with open(target, "rb") as src:  # the read decides, not a lookup that can fail (R71-1)
+            with open(target, "rb") as src:  # the read decides, not a lookup that can fail
                 data = src.read()
                 mode = stat.S_IMODE(os.fstat(src.fileno()).st_mode)
         except FileNotFoundError:
             return  # no file: nothing to keep, nothing a save could write over
-        # made private, then given the file's mode: never more readable than the file (R69-7)
+        # made private, then given the file's mode: never more readable than the file
         kept, fd = _reserve(target)
         with os.fdopen(fd, "wb") as f:
             f.write(data)
@@ -233,7 +228,7 @@ def keep_copy(filename: str, why: str) -> None:
     except OSError as e:
         _copied.add(target)
         if kept is not None:
-            kept.unlink(missing_ok=True)  # a copy cut short isn't one (R70-5)
+            kept.unlink(missing_ok=True)  # a copy cut short isn't one
         logger.error("storage_copy_failed path=%s why=%s error=%r", target, why, e)
         _protect(
             config_dir() / filename,
@@ -286,11 +281,11 @@ def load_toml(filename: str) -> dict[str, Any]:
         raw = path.read_bytes()
     except (
         FileNotFoundError
-    ):  # first use; the read decides, since a lookup takes any error for "none" (R71-1)
+    ):  # first use; the read decides, since a lookup takes any error for "none"
         return {}
     except (
         OSError
-    ) as e:  # perhaps passing (EIO): the file isn't moved, only kept from being saved over (R68-2)
+    ) as e:  # perhaps passing (EIO): the file isn't moved, only kept from being saved over
         logger.error("storage_load_failed path=%s error=%r", path, e)
         _protect(
             path,
@@ -299,7 +294,7 @@ def load_toml(filename: str) -> dict[str, Any]:
         return {}
     try:
         data = tomllib.loads(_decoded(path, raw))
-    except (tomllib.TOMLDecodeError, RecursionError) as e:  # RecursionError: deep nesting (R69-8)
+    except (tomllib.TOMLDecodeError, RecursionError) as e:  # RecursionError: deep nesting
         logger.error("storage_load_failed path=%s error=%r", path, e)
         _set_aside(path, e)
         return {}
@@ -322,7 +317,7 @@ def read_text(filename: str) -> str:
     path = config_dir() / filename
     try:
         data = path.read_bytes()
-    except FileNotFoundError:  # first use (R71-1, as load_toml)
+    except FileNotFoundError:  # first use (as load_toml)
         return ""
     except OSError as e:
         logger.error("storage_read_failed path=%s error=%r", path, e)

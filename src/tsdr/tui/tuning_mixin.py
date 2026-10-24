@@ -160,7 +160,7 @@ class TuningMixin(MixinBase):
         demod = DEMODULATOR_CLASSES.get(spec.mode.upper()) if spec is not None else None
         if demod is not None and demod.FREE_TUNING:
             # It keeps free tuning: `c` centers the capture on its site instead, in either tuning mode, and says when
-            # the device's capture can't move (the owner, 2026-10-20; review 56, R56-3 and R56-4)
+            # the device's capture can't move (the owner, 2026-10-20)
             try:
                 self.show_status(center_on_site(device.device_id))
             except SDRException as e:
@@ -414,7 +414,7 @@ class TuningMixin(MixinBase):
         reg = store.get_register(key, new_idx)
         if reg is None:
             if device.active_mode == "RAW":
-                # demodulation off: AM starts at its own width, not the last mode's (Q155, R60-1)
+                # demodulation off: AM starts at its own width, not the last mode's
                 seed_mode, seed_bw = "AM", default_bandwidth("AM")
             else:
                 seed_mode = device.active_mode

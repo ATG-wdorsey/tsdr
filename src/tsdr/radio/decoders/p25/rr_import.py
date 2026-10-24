@@ -1,19 +1,19 @@
-"""A RadioReference talkgroup export read into rows (DESIGN-M4b 7.1): the CSV (or TSV) a trunked system's page
-downloads, with the columns Decimal, Hex, Alpha Tag, Mode, Description, Tag, Category. Pure: the console applies the
-rows (`systems.SystemState.import_rows`).
+"""A RadioReference talkgroup export read into rows: the CSV (or TSV) a trunked system's page downloads, with the
+columns Decimal, Hex, Alpha Tag, Mode, Description, Tag, Category. Pure: the console applies the rows
+(`systems.SystemState.import_rows`).
 
 - **Columns** are found by the header row, case and spaces ignored. `Decimal` (or `DEC`) is required; `Hex`, when
   present, must agree with it (a row where it doesn't is skipped); `Alpha Tag` becomes the name; `Description`, `Mode`,
   `Tag` and `Category` keep their names; any other column (`Subfleet`, `Priority`) is ignored.
 - **A column missing from the file leaves that field as it is;** an empty cell clears it. `Mode` keeps its case (`DE`:
   fully encrypted, `De`: partly). Fields are cut at 255 characters; control characters (a newline or tab inside quotes,
-  a C1 code from a cp1252 file read as Latin-1) become spaces, so a row stays one line (R58-6).
+  a C1 code from a cp1252 file read as Latin-1) become spaces, so a row stays one line.
 - **Not a CSV at all** (a cell over the csv module's limit: a binary file whose quote never closes) is NotImportable
-  (R58-2: it used to escape the command and end the app).
+  (it used to escape the command and end the app).
 - **Skipped:** a group that isn't a number from 1 to 65,535, or whose Hex disagrees. **A group repeated** in the file:
   the last row wins, and the reply says so.
-- **Encoding (R44-7):** strict UTF-8, with or without a byte-order mark, else Latin-1. **Delimiter:** a tab in the
-  header line means TSV, else CSV.
+- **Encoding:** strict UTF-8, with or without a byte-order mark, else Latin-1. **Delimiter:** a tab in the header line
+  means TSV, else CSV.
 """
 
 from __future__ import annotations

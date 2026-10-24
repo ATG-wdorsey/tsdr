@@ -122,7 +122,7 @@ class FavoritesStore:
             except ValidationError as e:
                 logger.warning("favorite_device_invalid error=%r", e)
                 dropped += 1
-        if dropped:  # left out: the file as it was is kept (Q170)
+        if dropped:  # left out: the file as it was is kept
             storage.keep_copy(PUBLIC_DEVICES_FILE, f"{dropped} favorite(s) couldn't be read")
         flagged = data.get("flagged", [])
         self._flagged = (

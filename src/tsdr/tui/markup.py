@@ -1,4 +1,4 @@
-"""Text from outside the code (typed, read from a file, received, or an OS or library message) into markup (Q158).
+"""Text from outside the code (typed, read from a file, received, or an OS or library message) into markup.
 
 The app has two markup parsers: Rich's (the console, the section panels, the decoder output) and Textual's (the status
 line and the other `Static` widgets). Values not written by our code go in through `escape` (`tsdr.core.markup`); the
@@ -28,7 +28,7 @@ def escape_forced(text: str) -> str:
 
     `rich.markup.escape` mishandles some inputs containing unbalanced brackets,
     so we substitute instead of escaping. A trailing backslash would still escape
-    the tag that follows: `escape` handles it (R65-4).
+    the tag that follows: `escape` handles it.
     """
     return escape(text.replace("[", "_"))
 

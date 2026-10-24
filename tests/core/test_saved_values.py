@@ -1,5 +1,5 @@
-"""Q170 (round 69): what another tsdr version saved that this one doesn't know, and a timezone the machine lacks, never
-stop tsdr: left out, the file kept as it was, the user told."""
+"""What another tsdr version saved that this one doesn't know, and a timezone the machine lacks, never stop tsdr: left
+out, the file kept as it was, the user told."""
 
 from __future__ import annotations
 
@@ -76,8 +76,8 @@ def test_a_timezone_this_machine_lacks_shows_local_time(tmp_path: Path) -> None:
 
 
 def test_a_device_this_version_cant_restore_stays_in_the_file(tmp_path: Path) -> None:
-    # R70-2: a device of a type this version lacks (a newer version's, then a rollback) was
-    # deleted from devices.toml at the first device save.
+    # a device of a type this version lacks (a newer version's, then a rollback) was deleted
+    # from devices.toml at the first device save.
     (tmp_path / "devices.toml").write_text('[[device]]\nid = "x"\ntype = "future_sdr"\n')
     store = DeviceStore()
     store.load()
@@ -89,8 +89,8 @@ def test_a_device_this_version_cant_restore_stays_in_the_file(tmp_path: Path) ->
 def test_a_band_register_in_a_mode_this_version_lacks_is_copied_before_tuning_writes_over_it(
     tmp_path: Path,
 ) -> None:
-    # R71-2: only the sub-settings were checked; at startup the band writeback wrote the
-    # device's fallback state (RAW) over the active register, with no copy and no notice.
+    # only the sub-settings were checked; at startup the band writeback wrote the device's
+    # fallback state (RAW) over the active register, with no copy and no notice.
     text = (
         '[[bandstack]]\ncurrent_idx = 0\n[bandstack.band]\nkey = 8\nname = "2m"\n'
         "start = 144000000\nend = 148000000\n"
@@ -107,7 +107,7 @@ def test_a_band_register_in_a_mode_this_version_lacks_is_copied_before_tuning_wr
 
 
 def test_a_memory_in_a_mode_this_version_lacks_is_kept_and_told(tmp_path: Path) -> None:
-    # R71-2's class: kept in the store and its saves, but neither told nor copied.
+    # likewise: kept in the store and its saves, but neither told nor copied.
     text = (
         '[[memory]]\nid = "m"\nfrequency = 146520000\nname = "m"\nbandwidth = 12500\n'
         '[memory.audio_spec]\nmode = "M17"\n'
@@ -123,7 +123,7 @@ def test_a_memory_in_a_mode_this_version_lacks_is_kept_and_told(tmp_path: Path) 
 def test_engine_choices_another_version_has_keep_the_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # R71-2's class (L70-2): ignored, and the next engine save wrote the current values over them.
+    # likewise: ignored, and the next engine save wrote the current values over them.
     monkeypatch.setattr(engine_module, "_active_engine", SDREngine())
     text = "[engine]\nwfm_de_emphasis_us = 25\nflac_level = 12\n"
     (tmp_path / "config.toml").write_text(text)
@@ -132,7 +132,7 @@ def test_engine_choices_another_version_has_keep_the_file(
 
 
 def test_a_layout_panel_another_version_has_keeps_the_file(tmp_path: Path) -> None:
-    # R71-2's class (R70-4): left out, and the next [ui] flush wrote the layout without it.
+    # likewise: left out, and the next [ui] flush wrote the layout without it.
     text = '[ui.layout.left]\npanels = ["demod", "future-panel"]\n'
     (tmp_path / "config.toml").write_text(text)
     assert "demod" in UIModel.initial(load_preferences()).layout.left.panels

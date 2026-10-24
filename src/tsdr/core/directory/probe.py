@@ -5,7 +5,7 @@ offline by the time you try it. These probes check a single receiver *now*:
 - SpyServer: a plain TCP connect to its streaming port (the daemon accepts
   connections only while live).
 - KiwiSDR: an unauthenticated GET of `http://host:port/status`, which reports the
-  Kiwi's current `status`/`offline`/`users` (see local/KIWISDR_PROTOCOL.md §10.1).
+  Kiwi's current `status`/`offline`/`users`.
 """
 
 from __future__ import annotations

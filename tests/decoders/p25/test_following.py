@@ -33,7 +33,7 @@ def _voice(group, algid=None, kid=None) -> P25Voice:
 
 
 def test_a_new_call_inherits_nothing_and_a_closed_one_is_never_continued() -> None:
-    # Reviews 41-42: a clear call found by updates took an encrypted call's flags. Rule C1/C2.
+    # A clear call found by updates took an encrypted call's flags.
     t = CallTracker()
     enc, new = t.message(SYS, 1001, CH_A, 0x44, 7, 10.0, None)
     assert new and enc.flagged
@@ -42,7 +42,7 @@ def test_a_new_call_inherits_nothing_and_a_closed_one_is_never_continued() -> No
     # back: a new call again, not `enc`
     again, new = t.message(SYS, 1001, CH_A, None, None, 10.8, None)
     assert new and again is not enc and again.svcopts is None
-    # Time steps back: the closed call stays closed when time catches up (C3, C4).
+    # Time steps back: the closed call stays closed when time catches up.
     assert [c.cid for c in t.close_inactive(9.0, None)] == [enc.cid, other.cid, again.cid]
     later, new = t.message(SYS, 1001, CH_A, None, None, 10.9, None)
     assert new and later.cid not in (enc.cid, other.cid, again.cid)
@@ -58,7 +58,7 @@ def test_the_outcome_rule() -> None:
     assert call(learned=(AES, 7), audible=True).outcome == "learned"
     # a clear key: the flag was wrong
     assert call(learned=(0x80, 0), audible=True).outcome == "played"
-    # D1 (Q146): muted, then its talkgroup turned off
+    # muted, then its talkgroup turned off
     assert call(ldus=3, state=PAUSED, reason="unfollowed", taken=1.0).outcome == "muted"
     assert call(state=PAUSED, reason="unfollowed", taken=1.0).outcome == "not_followed"
     assert call(state=DONE, reason="no_voice", taken=1.0, verdict_at_take="busy").outcome == "busy"
@@ -68,8 +68,8 @@ def test_the_outcome_rule() -> None:
 
 
 def test_a_call_taken_again_that_had_voice_waits_out_a_hang_time() -> None:
-    # D2 (Q145): a call paused (its talkgroup off) and taken again had voice: no voice within VOICE_WAIT_S of the
-    # take ends its wait in HANG, not DONE(no_voice), so its next transmission without a grant is still heard.
+    # a call paused (its talkgroup off) and taken again had voice: no voice within VOICE_WAIT_S of the take ends
+    # its wait in HANG, not DONE(no_voice), so its next transmission without a grant is still heard.
     f = Follower()
     c = CallRecord(1, SYS, 1001, CH_A, 0.0, 0.0)
     f.take(c, 0.0)
@@ -89,8 +89,8 @@ def test_a_call_taken_again_that_had_voice_waits_out_a_hang_time() -> None:
 
 
 def test_an_algorithm_is_learned_only_once_its_transmission_names_the_talkgroup() -> None:
-    # The sequence grid's finding: a call taken while its channel still carries another talkgroup's transmission
-    # receives that one's LDU2 before any link control; its algorithm isn't the followed talkgroup's.
+    # A call taken while its channel still carries another talkgroup's transmission receives that one's LDU2
+    # before any link control; its algorithm isn't the followed talkgroup's.
     f = Follower()
     c = CallRecord(1, SYS, 1001, CH_A, 0.0, 0.0)
     f.take(c, 0.0)
@@ -110,7 +110,7 @@ def test_an_algorithm_is_learned_only_once_its_transmission_names_the_talkgroup(
 
 
 def test_a_rescan_is_cleared_only_by_a_call_taken_after_it() -> None:
-    # D9: a pending look is cleared by a call taken while it was pending that adds or refreshes a key; a second
+    # a pending look is cleared by a call taken while it was pending that adds or refreshes a key; a second
     # rescan during that call stays pending.
     systems.clear()
     s = systems.system_for(*SYS)

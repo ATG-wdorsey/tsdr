@@ -72,12 +72,12 @@ def adjusted_span(
 def anchored_center(
     config: DeviceConfig, caps: DeviceCapabilities | None, span: float | None
 ) -> float | None:
-    """The pan (`spectrum_center`) for a new span (Q148).
+    """The pan (`spectrum_center`) for a new span.
 
     The full band has no pan, and a view as wide as the band is the full band
-    (R111-2: a span saved wider than the band). A panned view in free tuning
-    keeps the dial where it is on the screen while the dial is in view, else
-    zooms about the view's center; an unpanned view stays on the dial (no pan).
+    (a span saved wider than the band). A panned view in free tuning keeps the
+    dial where it is on the screen while the dial is in view, else zooms about
+    the view's center; an unpanned view stays on the dial (no pan).
     """
     if span is None or config.spectrum_center is None or config.tuning_mode != "free":
         return None if span is None else config.spectrum_center

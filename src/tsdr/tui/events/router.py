@@ -175,7 +175,7 @@ class EventRouter(MixinBase):
     def handle_config_changed(self, _message: ConfigChanged) -> None:
         with span("ui.handle_config_changed"):
             self._search_step_follower.check()
-            # the P25 panel's systems view judges sites by the focused device's rate (R101-1)
+            # the P25 panel's systems view judges sites by the focused device's rate
             for key in ("panel:stats", "spectrum", "tuner", "panel:demod:p25"):
                 w = self._reconciler.get(key)
                 if w is not None:

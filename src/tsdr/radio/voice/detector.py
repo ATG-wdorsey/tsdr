@@ -1,16 +1,16 @@
 """Voice detector for demodulated audio at 8 kHz: P(speech) of the last 2 s,
 every 0.5 s of a transmission.
 
-The model (voice.npz, frontend.py + net.py) was trained in the author's vdetect
-project on real over-the-air audio demodulated by tsdr (2 m, 70 cm, VHF/UHF
-land mobile, NOAA, airband AM), labeled by a large audio classifier (PANNs
-Cnn14) and checked against the owner's listening; weak-signal copies of real
-transmissions (receiver noise added to their IQ) and synthetic data, tones,
-digital voice, SSTV, key-up bursts, quiet open microphones and AM noise as not
-voice. On the owner's labels it separates voice from not voice by 3 s after
-key-up (AUC 0.994; only speech that starts later is missed; 0.974 and 0.996 on
-two sets of hard cases the owner labeled) at about 3 ms of CPU per second of
-audio.
+The model (voice.npz, frontend.py + net.py) was trained in a separate,
+unpublished project of the author's on real over-the-air audio demodulated by
+tsdr (2 m, 70 cm, VHF/UHF land mobile, NOAA, airband AM), labeled by a large
+audio classifier (PANNs Cnn14) and checked against the owner's listening;
+weak-signal copies of real transmissions (receiver noise added to their IQ) and
+synthetic data, tones, digital voice, SSTV, key-up bursts, quiet open
+microphones and AM noise as not voice. On the owner's labels it separates voice
+from not voice by 3 s after key-up (AUC 0.994; only speech that starts later is
+missed; 0.974 and 0.996 on two sets of hard cases the owner labeled) at about
+3 ms of CPU per second of audio.
 
 VoiceStream frames a transmission's audio into log-mel frames as it arrives
 (aligned to the transmission's first sample, as in training) and scores the

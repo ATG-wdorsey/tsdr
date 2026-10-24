@@ -69,7 +69,7 @@ class DeviceCapabilities:
     # (the Pluto stays at 18 MHz), so tsdr tracks the rate by default.
     static_analog_filter: bool = False
 
-    # A recording played back (an IQ file): its reads can wait without losing anything (DESIGN-M4c 12.15d).
+    # A recording played back (an IQ file): its reads can wait without losing anything.
     recording: bool = False
 
     # Populated when another client controls the hardware (shared SpyServer).

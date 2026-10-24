@@ -130,8 +130,8 @@ class CommandInputMixin(MixinBase):
         )
         self.query_one(ConsoleWidget).write_info(f"[red]{escape(str(error))}[/]")
 
-    # A script's next line waits for the P25 database's load (DESIGN-M4c 12.15c): a script turning P25 on and then
-    # importing works, where a command typed during the load is refused; at most this long, then it runs anyway
+    # A script's next line waits for the P25 database's load: a script turning P25 on and then importing works, where a
+    # command typed during the load is refused; at most this long, then it runs anyway
     P25_LOAD_WAIT_S = 60.0
 
     def _run_startup_commands(self) -> None:

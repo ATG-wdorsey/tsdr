@@ -1,4 +1,4 @@
-"""Q158: text our code didn't write, escaped for both of the UI's markup parsers (a raise there ends the app)."""
+"""Text our code didn't write, escaped for both of the UI's markup parsers (a raise there ends the app)."""
 
 import random
 

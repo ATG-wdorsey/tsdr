@@ -128,9 +128,8 @@ class TSDRApp(
         self.set_timer(4.0, self._force_refresh_all)
 
     def _storage_notice(self, text: str) -> bool:
-        """storage's notice hook, from any thread (Q166, Q170): posted, never waited on. False when the app's queue has
-        closed, so storage holds it for the print after exit (R69-13); one taken but never shown is printed too
-        (R71-3)."""
+        """storage's notice hook, from any thread: posted, never waited on. False when the app's queue has closed, so
+        storage holds it for the print after exit; one taken but never shown is printed too."""
         # mypy doesn't see App's methods on TSDRApp (the mixins' base, `_mixin_base`)
         return bool(cast("App[None]", self).post_message(StorageNotice(text)))
 
@@ -180,7 +179,7 @@ class TSDRApp(
         logger.info("app_unmounting")
         storage.set_notice_hook(
             None
-        )  # held from now on: `__main__` prints them after the TUI closes (L1)
+        )  # held from now on: `__main__` prints them after the TUI closes
 
         logger.debug("app_stopping_event_adapter")
         try:

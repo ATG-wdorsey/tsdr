@@ -39,7 +39,7 @@ from tsdr.tui.widgets.section_panel import Section, SectionPanel, _SectionSurfac
 
 _SYSTEM_WIDTH, _QUALITY_WIDTH = 22, 16
 _SIDE_WIDTH = 42  # the side column's usable width
-_SYSTEMS_REDRAW_S = 0.5  # the systems view's redraw while shown (R102-1): a snapshot's interval
+_SYSTEMS_REDRAW_S = 0.5  # the systems view's redraw while shown: a snapshot's interval
 FOCUSED_TITLE = "[reverse] P25 · KEYS · Tab/Esc to leave [/reverse]"
 # the bottom bar's columns: Rich's grid puts one column of padding between them
 _GAP = 1
@@ -47,7 +47,7 @@ _GAP = 1
 
 class _Hits(NamedTuple):
     """Where the last render drew the view's rows, in the render's own coordinates (its surface's): a click selects the
-    row drawn under it, by its key, or none (review 53, R53-2 and R53-3)."""
+    row drawn under it, by its key, or none."""
 
     top: int  # the line of the first row drawn
     x: tuple[int, int] | None  # the view column's x range (None: the whole width)
@@ -63,11 +63,11 @@ class P25Widget(SectionPanel):
     """
 
     panel_focused: reactive[bool] = reactive(False)
-    # the focused device: a change redraws the systems view, which judges sites by it (R101-1)
+    # the focused device: a change redraws the systems view, which judges sites by it
     focused_device_id: reactive[str | None] = reactive(None)
 
-    # the handler's name stated (`on_p25_widget_clicked`): Textual would derive `on_p25widget_clicked` (review 53,
-    # R53-1); the lint's mypy has no Textual, so it checks the keyword against `object`
+    # the handler's name stated (`on_p25_widget_clicked`): Textual would derive `on_p25widget_clicked`; the lint's mypy
+    # has no Textual, so it checks the keyword against `object`
     class Clicked(Message, namespace="p25_widget"):  # type: ignore[call-arg]
         """A click in the panel: it takes the keys, and the cursor goes to the row clicked, by its key (None: not on a
         row)."""
@@ -94,7 +94,7 @@ class P25Widget(SectionPanel):
             self.set_panel_title(FOCUSED_TITLE)
         # the systems view redrawn every half second while shown, as snapshots redraw it while the device runs: the
         # clock (the dial's 24 hours, the ages), a paused or stopped device's last decode and the console's imports and
-        # deletions reach it meanwhile (R102-1)
+        # deletions reach it meanwhile
         self._systems_timer = self.set_interval(_SYSTEMS_REDRAW_S, self._redraw_systems)
 
     def on_unmount(self) -> None:
@@ -109,7 +109,7 @@ class P25Widget(SectionPanel):
 
     def update_config(self) -> None:
         """A device's config or capabilities changed (the router): the systems view's rate and the rest are the focused
-        device's as it is, also while it is paused and sends no snapshot (R101-1)."""
+        device's as it is, also while it is paused and sends no snapshot."""
         self.refresh()
 
     @staticmethod
@@ -167,7 +167,7 @@ class P25Widget(SectionPanel):
 
     def _scrolled(self) -> None:
         """Its scrollbar used (a click or a drag on it, which the scrollbar keeps to itself): the panel's keys, as a
-        click off its rows (Q151)."""
+        click off its rows."""
         self.post_message(self.Clicked(None))
 
     def on_click(self, event: events.Click) -> None:
@@ -191,7 +191,7 @@ class P25Widget(SectionPanel):
 
     def build_sections(self) -> list[Section]:
         self.state.device = self._device_facts()
-        # drawn before the decoder's first snapshot too: the systems view needs none (R103-1)
+        # drawn before the decoder's first snapshot too: the systems view needs none
         snap = self.state.view_snapshot()
         side = self.dock_edge != "bottom"
         system = self._render_system(snap, side)
@@ -215,8 +215,8 @@ class P25Widget(SectionPanel):
         else:
             start = _SYSTEM_WIDTH + _GAP
             self._hits = _Hits(above, (start, start + width), keys if exact else ())
-        # R52-1: in a side column the system lines stand above the view's rows, so none may wrap (the rows' place is
-        # counted in lines); on the bottom bar it is a column of its own beside them and may wrap
+        # in a side column the system lines stand above the view's rows, so none may wrap (the rows' place is counted in
+        # lines); on the bottom bar it is a column of its own beside them and may wrap
         system_body = _lines(system) if side else "\n".join(system)
         return [
             Section(system_body, width=_SYSTEM_WIDTH, min_width=_SYSTEM_WIDTH),
@@ -246,8 +246,7 @@ class P25Widget(SectionPanel):
         )
         if snap.sysid is not None:
             wacn = f"  WACN {snap.wacn:05X}" if snap.wacn is not None else ""
-            # its name from a sites import beside its key (DESIGN-M4c 12.11), after it: a cropped line keeps the key
-            # (R95-4)
+            # its name from a sites import beside its key, after it: a cropped line keeps the key
             name = self.state.system_title(self.state.system)
             lines.append(f"SYS {snap.sysid:03X}{wacn}{'  ' + escape(name) if name else ''}")
         if snap.rfss is not None and snap.site is not None:
@@ -260,7 +259,7 @@ class P25Widget(SectionPanel):
         if snap.capture is not None:
             low, high = snap.capture
             lines.append(f"[dim]capture {low / 1e6:.3f}-{high / 1e6:.3f}[/dim]")
-            # the site's channels don't all fit: what to do (R88-5)
+            # the site's channels don't all fit: what to do
             if snap.fit is not None:
                 lines.append(
                     f"[yellow]site {snap.fit.low / 1e6:.4f}-{snap.fit.high / 1e6:.4f}[/yellow]"
@@ -271,8 +270,8 @@ class P25Widget(SectionPanel):
         return lines
 
     def _render_view(self, snap: P25Snapshot, width: int, shown: int) -> Group:
-        """The view: every line down to the last row one line on screen (R52-1: a click's row is counted in lines),
-        then the cursor row's detail, which may wrap."""
+        """The view: every line down to the last row one line on screen (a click's row is counted in lines), then the
+        cursor row's detail, which may wrap."""
         state = self.state
         state.width, state.shown = width, shown
         view = VIEWS[state.view]
@@ -290,19 +289,19 @@ class P25Widget(SectionPanel):
                 )
                 known, _ = state.nac_system()
                 if known is not None and state.system is None:
-                    # no broadcasts here: the rows are the system its NAC names (3.1b), said so
+                    # no broadcasts here: the rows are the system its NAC names, said so
                     title = state.system_title(known)
                     label = state.system_label(known)
-                    # the header is markup; the name after the key, so a cropped line keeps the key (R96-2)
+                    # the header is markup; the name after the key, so a cropped line keeps the key
                     extra.append(f"{label} {escape(title)}" if title else label)
             watched = state.watched()
             if watched:
-                extra.append(f"{watched} watched")  # 9.2
+                extra.append(f"{watched} watched")
             priority = state.priority()
             if priority is not None:
                 extra.append(
                     f"priority TG {priority}"
-                )  # last: the crop cuts it before the NAC and the system (R75-3)
+                )  # last: the crop cuts it before the NAC and the system
         hint = "" if self.panel_focused else "  [dim]Tab: keys[/dim]"
         if wide:
             tabs = " ".join(
@@ -315,7 +314,7 @@ class P25Widget(SectionPanel):
                 f"[dim]◂[/dim] [bold]{TITLES[view]}[/bold] [dim]▸[/dim]{hint}",
                 f"[dim]{' · '.join(extra)}[/dim]",
             ]
-        # the database loading, read-only, failed or busy (Table D): one line, cut to fit
+        # the database loading, read-only, failed or busy: one line, cut to fit
         db = state.store_line()
         if db is not None:
             lines.append(f"[yellow]{escape(cut(db, width))}[/yellow]")
@@ -337,7 +336,7 @@ class P25Widget(SectionPanel):
             if view == "systems":
                 why = state.systems_empty()
             self._view_rows = (len(lines), ())
-            # the view's last line: it may wrap (R53-6)
+            # the view's last line: it may wrap
             return _lines(lines, [f"[dim]{escape(why) if why else 'none yet'}[/dim]"])
         cursor = state.cursor(rows)
         assert cursor is not None

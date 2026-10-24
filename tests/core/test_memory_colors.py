@@ -1,4 +1,4 @@
-"""Q165: a memory's color is stored as #rrggbb, the form every reader parses; a bad one never ends the app."""
+"""A memory's color is stored as #rrggbb, the form every reader parses; a bad one never ends the app."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def test_a_bad_color_in_the_file_keeps_its_memory(tmp_path: Path) -> None:
 
 
 def test_a_color_that_isnt_text_keeps_its_memory(tmp_path: Path) -> None:
-    # R67-2: a hand-edited `color = 123` passed as short hex, then failed validation: the memory was dropped.
+    # a hand-edited `color = 123` passed as short hex, then failed validation: the memory was dropped.
     (tmp_path / "memories.toml").write_text(
         '[[memory]]\nid = "a"\nfrequency = 146520000\nname = "a"\nbandwidth = 12500\ncolor = 123\n'
         '[memory.audio_spec]\nmode = "NFM"\n'
@@ -57,8 +57,8 @@ def test_a_color_that_isnt_text_keeps_its_memory(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("content", ["memory = 1\n", '[memory]\nid = "a"\nname = "a"\n'])
 def test_a_file_of_the_wrong_shape_loads_and_is_kept(tmp_path: Path, content: str) -> None:
-    # O3: `memory = 1` stopped tsdr at startup (TypeError); `[memory]` for `[[memory]]` dropped
-    # its entries, and the next save wrote `memory = []` over them.
+    # `memory = 1` stopped tsdr at startup (TypeError); `[memory]` for `[[memory]]` dropped its
+    # entries, and the next save wrote `memory = []` over them.
     (tmp_path / "memories.toml").write_text(content)
     store = MemoryStore()
     store.load()

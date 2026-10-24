@@ -1,6 +1,6 @@
 """Escaping text our code didn't write (received, typed, read from a file, an OS or library message) for the UI's
-markup: Rich's parser (the console, the panels, the decoder output) and Textual's (the status line, the tuner) alike
-(Q158). Decoders escape what they put in `DecodedMessage(markup=True)` texts and `DemodStatus.description`."""
+markup: Rich's parser (the console, the panels, the decoder output) and Textual's (the status line, the tuner) alike.
+Decoders escape what they put in `DecodedMessage(markup=True)` texts and `DemodStatus.description`."""
 
 import re
 

@@ -268,7 +268,7 @@ def _host_completions(
 def _row(d: PublicDevice, favorited: bool) -> str:
     star = "[green]★[/]" if favorited else " "
     src = source_label(d.source)
-    # cut, then escape and pad by the text's own length (Q158)
+    # cut, then escape and pad by the text's own length
     name = padded(d.name[:24], 24)
     loc = padded((d.location or "")[:18], 18)
     users = users_label(d)

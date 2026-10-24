@@ -321,7 +321,7 @@ class SDRConfigCommand(Command):
             elif key == "max_sample_rate":
                 summary["max-sample-rate"] = "[dim]off[/]" if value is None else rate_sps(value)
                 if value is not None and manager.get_device(did).device.capabilities.sample_rates:
-                    # a device with a list of rates: `p25 fit` uses its highest (R88-6)
+                    # a device with a list of rates: `p25 fit` uses its highest
                     summary["max-sample-rate"] += " [dim](not used: the device lists its rates)[/]"
             elif key == "rf_gain":
                 summary["gain"] = db(value)

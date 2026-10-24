@@ -156,7 +156,7 @@ class DeviceStateChangedEvent(Event):
     running: bool
     paused: bool = False
     reason: str | None = (
-        None  # why it was paused or resumed, when not by the user ("p25_database": DESIGN-M4c 12.15b)
+        None  # why it was paused or resumed, when not by the user ("p25_database": while the P25 database loads)
     )
 
 

@@ -1,6 +1,6 @@
-"""What a tsdr version may have saved that this one doesn't know (Q170, round 69): a mode, a decoder or another named
-setting added or removed between versions. Each check returns what this version can use and names what it left out;
-the stores keep a copy of the file before a save writes the cleaned entries (`storage.keep_copy`)."""
+"""What a tsdr version may have saved that this one doesn't know: a mode, a decoder or another named setting added or
+removed between versions. Each check returns what this version can use and names what it left out; the stores keep a
+copy of the file before a save writes the cleaned entries (`storage.keep_copy`)."""
 
 from __future__ import annotations
 

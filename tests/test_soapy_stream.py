@@ -402,7 +402,7 @@ def test_a_stream_never_read_is_closed_without_deactivating(monkeypatch):
 
 
 def test_zero_if_is_known_before_the_device_opens():
-    # Q199: placing a capture before the radio's first start keeps the LO off the channels on a zero-IF radio
+    # placing a capture before the radio's first start keeps the LO off the channels on a zero-IF radio
     assert SoapySDRDevice("plutosdr", "", "", "uri=ip:pluto.local").capabilities.zero_if
     assert SoapySDRDevice("", "", "", "driver=plutosdr,uri=ip:x").capabilities.zero_if
     assert not SoapySDRDevice("airspy", "", "", "").capabilities.zero_if

@@ -1,6 +1,6 @@
 """P25 keeps the capture on the site: free tuning when its decoder comes into service, whichever path
-brings it: chosen, restored with a saved configuration, added as a pipeline, or started (review 52, R52-3: a saved P25
-configuration started in center tuning, the capture following the dial off the site)."""
+brings it: chosen, restored with a saved configuration, added as a pipeline, or started (a saved P25 configuration
+started in center tuning, the capture following the dial off the site)."""
 
 import pytest
 
@@ -71,8 +71,7 @@ def test_adding_a_p25_pipeline_selects_free_tuning(engine: SDREngine) -> None:
 
 
 def test_a_tuning_mode_chosen_while_p25_runs_stays(engine: SDREngine) -> None:
-    # only P25 coming into service selects it: a squelch change or a recording keeps a choice made since (review 53,
-    # R53-4)
+    # only P25 coming into service selects it: a squelch change or a recording keeps a choice made since
     _add(engine, {"audio": _p25()})
     context = engine.devices["radio"]
     engine.update_device_config("radio", tuning_mode="center")  # `config --tuning center`

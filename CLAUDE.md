@@ -373,11 +373,11 @@ window makes it "voice"; none by `DECIDE_S` (3 s) makes it
 "not_voice", or by `LATE_S` (5 s) if the last second at `DECIDE_S` was a quiet
 carrier (below `QUIET_DB`: a late talker). `SearchController.update(voice=...)`
 treats "not_voice" as a closed squelch, leaving the channel disarmed until its
-signal drops. The model comes from the vdetect project (real over-the-air
-audio demodulated by tsdr); a model for another front end is refused, and
-`voice.npz` carries reference logits its test checks the numpy port against.
-`SDRDeviceContext.voice_squelch` carries it between the two pipelines and to
-the UI (meter label `VSQ`, the `VSQ` badge, a Stats row).
+signal drops. The model was trained in a separate, unpublished project of the
+author's, on real over-the-air audio demodulated by tsdr; a model for another
+front end is refused, and `voice.npz` carries reference logits its test checks
+the numpy port against. `SDRDeviceContext.voice_squelch` carries it between the
+two pipelines and to the UI (meter label `VSQ`, the `VSQ` badge, a Stats row).
 
 ## Analog filter
 

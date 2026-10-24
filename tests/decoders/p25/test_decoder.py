@@ -329,7 +329,7 @@ def test_a_rare_block_at_a_wrong_shift_doesnt_end_the_search(
     # After a retune from a channel found at +2400, a CQPSK control channel 2100-2250 Hz below: at
     # +2400 the signal is 4500-4650 Hz off, close to a whole turn per symbol, and a block decodes there
     # now and then. That must not hold the search: the channel is found at -2400 and decodes on.
-    # (The noise is drawn as in the reviews' runs, over `drawn_s`, the first `fed_s` fed.)
+    # (The noise is drawn as in the runs that showed the failure, over `drawn_s`, the first `fed_s` fed.)
     start = int(1.5 * synth.RATE)
     clean = synth.cqpsk(_tsdus(0x293, tsdus, 51))[start : start + int(drawn_s * synth.RATE)]
     noisy = synth.receive(clean, np.random.default_rng(501), snr_db=30, offset_hz=offset)
@@ -357,8 +357,8 @@ def test_an_offset_on_the_edge_between_two_shifts() -> None:
 def test_a_transmitter_on_the_other_side_of_the_edge() -> None:
     # A transmission 580 Hz off has the offset read on that side of the range. The next, 0.15 s
     # later, comes from a transmitter 580 Hz the other way: read on the first one's side it is 1160
-    # Hz off, and its missing frame syncs turn the side over (reviews 30 and 31: a half step taken
-    # for the first lost the second whole).
+    # Hz off, and its missing frame syncs turn the side over (a half step taken for the first lost
+    # the second whole).
     first = synth.c4fm(_tsdus(NAC, 14, 15))
     second = synth.c4fm(_tsdus(NAC, 27, 16))
     start = len(first) + int(0.15 * synth.RATE)
@@ -378,9 +378,8 @@ def test_a_transmitter_on_the_other_side_of_the_edge() -> None:
 
 def test_an_offset_on_the_edge_beside_a_neighbor() -> None:
     # A CQPSK control channel 600 Hz off, a CQPSK neighbor 6.25 kHz below and 20 dB stronger. The
-    # neighbor hides the carrier and pulls the mean frequency: neither may decide the side (reviews
-    # 30 and 31: a half step taken on the mean's side lost the signal, one withheld left the edge's
-    # loss, 16 TSBKs).
+    # neighbor hides the carrier and pulls the mean frequency: neither may decide the side (a half
+    # step taken on the mean's side lost the signal, one withheld left the edge's loss, 16 TSBKs).
     clean = synth.cqpsk(_tsdus(0x293, 100, 51))
     iq = synth.receive(clean, np.random.default_rng(501), snr_db=30, offset_hz=600)
     n = np.arange(len(iq))
@@ -433,7 +432,7 @@ def test_a_fresh_start_beside_a_strong_neighbor() -> None:
 def test_a_block_like_a_sync_on_another_branch() -> None:
     # A valid TSBK (a group voice channel grant update) whose coded bits match the frame sync a
     # branch away, within the misses allowed: moved there at once, the reading turned its symbols and
-    # the block was lost each time it was sent (review 34). A move waits for the NID after the sync.
+    # the block was lost each time it was sent. A move waits for the NID after the sync.
     grant = bytes.fromhex("82000f4f52cfebce286b1392")
     other = synth.tsbk(0x3A, bytes(range(8)), last=True)
     dibits: list[int] = []
@@ -525,7 +524,7 @@ def test_a_strong_c4fm_signal_gives_clean_symbols() -> None:
 def test_a_later_message_overrides_an_earlier_one() -> None:
     # An MBT grant, then an update naming another channel: however the IQ is cut into batches, the
     # update has the last word. Another channel is another assignment, whose flags and talker are
-    # unknown until a grant gives them (review 42: a clear call took an encrypted one's flags).
+    # unknown until a grant gives them (a clear call took an encrypted one's flags).
     p, t = synth.pack, synth.tsbk
     status = t(
         tsbk.NET_STS_BCST, p((0, 8), (WACN, 20), (SYSID, 12), (0x1005, 16), (0x70, 8)), last=True

@@ -1,4 +1,4 @@
-"""Q173 (round 72's R72-1): a headless run starts from what was saved, as the app does, so its saves keep it."""
+"""A headless run starts from what was saved, as the app does, so its saves keep it."""
 
 from __future__ import annotations
 

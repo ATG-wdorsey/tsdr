@@ -243,7 +243,7 @@ class StatsWidget(SectionPanel):
         return lines
 
     def _device_lines(self) -> list[str]:
-        # the ID typed or saved, the driver's names, a peer's values: escaped (Q158)
+        # the ID typed or saved, the driver's names, a peer's values: escaped
         lines = [f"[bold]Device:[/bold] {safe(str(self._device_id))}"]
         if self._identity_label is not None:
             hw = f"[white]{safe(self._identity_label)}[/white]"

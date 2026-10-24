@@ -1,6 +1,6 @@
-"""A synthesized P25 Phase 1 trunked site in one capture, for the tests and the M4 acceptance grid: a control channel
-sending its system broadcasts, channel identifier and grants on a schedule, and voice channels carrying the granted
-calls (HDU, LDUs, terminators), with a receiver error common to all, other signals and noise.
+"""A synthesized P25 Phase 1 trunked site in one capture, for the tests: a control channel sending its system
+broadcasts, channel identifier and grants on a schedule, and voice channels carrying the granted calls (HDU, LDUs,
+terminators), with a receiver error common to all, other signals and noise.
 
 The capture is the decoder's input: the dial (the control channel's frequency) at 0 Hz, `rate` samples a second,
 the hardware's center `center_offset_hz` from the dial. A channel at frequency f lies at (f - dial) plus the receiver
@@ -52,7 +52,8 @@ class Call:
     ldus: int = 6
     algid: int = voice.ALGID_CLEAR
     kid: int = 0
-    # The grant's encrypted flag: None follows the algorithm (flagged when encrypted); False leaves it off (G5 rule 2).
+    # The grant's encrypted flag: None follows the algorithm (flagged when encrypted); False leaves it off (an unflagged
+    # grant is followed; the call's own ALGID mutes it if encrypted).
     flagged: bool | None = None
     emergency: bool = False
     grant: bool = True  # False: the grant is missed; the call is seen only in updates

@@ -7,9 +7,9 @@ its phase, and when it ends. Pure logic: its inputs are the call records, the ch
 - **HOLD:** a transmission under way: from a voice frame to its terminator or the inner decoder's voice timeout.
 - **HANG:** after a transmission, up to HANG_S, the call still followed; another call wanting the channel takes it.
 
-**The priority talkgroup** (DESIGN-M4b section 8) ranks first among the calls wanting the channel, and its playable
-call (not flagged, or its talkgroup's flag known wrong) preempts a call of another talkgroup in WAIT, HOLD or HANG: that
-call is PAUSED(preempted), taken again when the channel frees if still active.
+**The priority talkgroup** ranks first among the calls wanting the channel, and its playable call (not flagged, or its
+talkgroup's flag known wrong) preempts a call of another talkgroup in WAIT, HOLD or HANG: that call is
+PAUSED(preempted), taken again when the channel frees if still active.
 
 The phase is explicit state, and the timers count from an anchor: the take, or the call's last voice frame since the
 take, whichever is later, so no timer ends a call with time that passed while it wasn't on the channel. A call taken
@@ -85,7 +85,8 @@ class Follower:
     def voice(
         self, report: VoiceReport, now: float, chosen: bool, moved: bool, updated: bool
     ) -> VoiceDecision:
-        """One chunk of the followed call's voice: Table B rows 4-10 and 16, checked in 4.3's order."""
+        """One chunk of the followed call's voice, checked in this order: its choice off, another call's voice, a
+        non-clear algorithm learned, then the phase and its timers."""
         call = self.call
         assert call is not None
         if not chosen:
@@ -125,7 +126,7 @@ class Follower:
         stop = None
         if self.phase == WAIT and (moved or not 0.0 <= now - self._anchor <= VOICE_WAIT_S):
             if self._resumed_with_voice and now >= self._take:
-                self.phase = HANG  # D2: its hang time counted from the take
+                self.phase = HANG  # its hang time counted from the take
                 self.hang = (call.system, call.group, self._take)
             else:
                 stop = "no_voice"
@@ -144,10 +145,9 @@ class Follower:
         priority: Callable[[CallRecord], bool] | None = None,
         playable: Callable[[CallRecord], bool] | None = None,
     ) -> CallRecord | None:
-        """Verdicts for every active call not followed (4.3 step 3), and the best fresh eligible one if the channel
-        would go to it (step 4): free, in its hang time, or to a call that preempts it (`preempts`). The priority
-        talkgroup's first (`priority`), then the hang talkgroup's within HANG_S of its last transmission, then the
-        newest."""
+        """Verdicts for every active call not followed, and the best fresh eligible one if the channel would go to it:
+        free, in its hang time, or to a call that preempts it (`preempts`). The priority talkgroup's first (`priority`),
+        then the hang talkgroup's within HANG_S of its last transmission, then the newest."""
         self._priority, self._playable = priority, playable
         busy = self.phase in (WAIT, HOLD)
         best: CallRecord | None = None
@@ -167,8 +167,8 @@ class Follower:
         return best
 
     def preempts(self, c: CallRecord) -> bool:
-        """`c` takes the channel from the call followed, whatever its phase (section 8): the priority talkgroup's
-        playable call, when the call followed isn't the priority talkgroup's."""
+        """`c` takes the channel from the call followed, whatever its phase: the priority talkgroup's playable call,
+        when the call followed isn't the priority talkgroup's."""
         priority, playable = self._priority, self._playable
         if priority is None or playable is None or self.call is None:
             return False
@@ -179,12 +179,12 @@ class Follower:
         if priority is not None:
             a_prio, b_prio = priority(a), priority(b)
             if a_prio != b_prio:
-                return a_prio  # the priority talkgroup's first (4.3 step 4)
+                return a_prio  # the priority talkgroup's first
         hang = self.hang
         if hang is not None and 0.0 <= now - hang[2] <= HANG_S:
-            # the hang talkgroup: the same talkgroup of the same system (R52-2: never another system's)
+            # the hang talkgroup: the same talkgroup of the same system (never another system's)
             a_hang, b_hang = (a.system, a.group) == hang[:2], (b.system, b.group) == hang[:2]
             if a_hang != b_hang:
                 return a_hang
-        # the newest; between calls first heard in one batch, the first heard (as M4a)
+        # the newest; between calls first heard in one batch, the first heard
         return (a.first_seen, -a.cid) > (b.first_seen, -b.cid)

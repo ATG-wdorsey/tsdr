@@ -1,22 +1,22 @@
-"""Where a P25 site's capture goes (DESIGN-M4c section 5): one rule for `c`, `p25 fit` and choosing a site. Pure: the
-callers give the channels, the rate and whether the device's LO shows in its capture.
+"""Where a P25 site's capture goes: one rule for `c`, `p25 fit` and choosing a site. Pure: the callers give the
+channels, the rate and whether the device's LO shows in its capture.
 
 - **The rate is the user's:** `c` and choosing a site place only the center, at the rate as it is; `p25 fit` alone
-  raises the rate (`fit_rate`, section 5.1), never lowers it.
+  raises the rate (`fit_rate`), never lowers it.
 - **The band:** the dial's (the control channel's): VHF, UHF, 700, 800 or 900 MHz (the owner, 2026-10-22); another
   band's channels, and one in none of them, stay outside.
 - **The center:** a point of a grid within the dial's channel's reach at the rate (the half steps of the 12.5 kHz
   raster on a radio whose LO shows, so its DC falls between channels; 6.25 kHz on others). Of those that hold the dial's
-  channel (with the receiver's error as a margin, R57-3): the most of the band's channels held; on a `zero_if` radio a
+  channel (with the receiver's error as a margin): the most of the band's channels held; on a `zero_if` radio a
   center at least `LO_CLEAR_HZ` from every channel of the site before one that isn't; the nearest the held channels'
   middle; the lower.
 - **The need** (`p25 fit`): the least rate at which one center holds every channel of the band: the LO-clear half step
   nearest their middle on a `zero_if` radio (so a raised rate keeps the LO clear), the 6.25 kHz point nearest it
   otherwise.
 - **Channels kept off the LO only** (`avoid`): the site's Phase 2 channels heard count for the LO's place, not as
-  channels to hold, until M5 follows Phase 2 calls (the owner, 2026-10-22: as M4b's R57-5).
-- **The advice** (`advise`): what `c`'s reply and the panel say when channels stay outside (R88-5): `p25 fit` and its
-  rate only when that rate holds more; else the missing setting, or the radio's maximum.
+  channels to hold, until Phase 2 calls are followed (the owner, 2026-10-22).
+- **The advice** (`advise`): what `c`'s reply and the panel say when channels stay outside: `p25 fit` and its rate
+  only when that rate holds more; else the missing setting, or the radio's maximum.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ CHANNEL_HALF_HZ = 6_250.0
 LO_CLEAR_HZ = 50_000.0 + CHANNEL_HALF_HZ
 LO_SEARCH_STEPS = 400  # the need's LO-clear half step: up to 5 MHz either way
 # The dial's channel kept this much (of its frequency) further inside the usable band than a channel's half width: the
-# envelope's receiver error (review 56, L2)
+# largest receiver error allowed for
 DIAL_MARGIN_PPM = 2.5
 RASTER_HZ = 12_500
 GRID_HZ = 6_250
@@ -106,8 +106,8 @@ def _split(dial: int, channels: Iterable[int]) -> tuple[list[int], list[int]]:
 def center(
     dial: int, channels: Iterable[int], rate: float, zero_if: bool, avoid: Iterable[int] = ()
 ) -> Placed | None:
-    """Section 5's center at `rate` for the site's `channels` (the dial's channel, the control channel, must be held;
-    `avoid` only kept off the LO); None when no point of the grid holds it."""
+    """The center at `rate` for the site's `channels` (the dial's channel, the control channel, must be held; `avoid`
+    only kept off the LO); None when no point of the grid holds it."""
     mine, others = _split(dial, channels)
     every = mine + others + [f for f in avoid if f not in mine and f not in others]
     reach = _reach(rate, dial, dial)
@@ -133,10 +133,10 @@ def center(
 def held_most(
     dial: int, channels: Iterable[int], rate: float, zero_if: bool
 ) -> tuple[int, int] | None:
-    """(how many of the band's channels `center` holds at `rate`, how many the band has); None when no point of the
-    grid holds the dial's channel. Section 5's first key only, so it needs no search of the grid: each channel is held
-    by a run of its points (the dial's by all of them), and the count is the most runs that overlap (the systems view
-    reads it for every site shown)."""
+    """(how many of the band's channels `center` holds at `rate`, how many the band has); None when no point of the grid
+    holds the dial's channel. The center's first key only (the most channels held), so it needs no search of the grid:
+    each channel is held by a run of its points (the dial's by all of them), and the count is the most runs that overlap
+    (the systems view reads it for every site shown)."""
     band = band_of(dial)
     if band is None:
         mine = [dial]
@@ -170,7 +170,7 @@ def held_most(
 
 
 def _need_center(mine: Sequence[int], every: Sequence[int], zero_if: bool) -> float:
-    """5.1's one center: the LO-clear half step nearest the band's channels' middle on a `zero_if` radio (ties: the
+    """The need's one center: the LO-clear half step nearest the band's channels' middle on a `zero_if` radio (ties: the
     lower; the nearest half step when none within LO_SEARCH_STEPS is clear), the 6.25 kHz point nearest it otherwise."""
     middle = (mine[0] + mine[-1]) / 2
     step, offset = (RASTER_HZ, RASTER_HZ // 2) if zero_if else (GRID_HZ, 0)
@@ -189,7 +189,7 @@ def _need_center(mine: Sequence[int], every: Sequence[int], zero_if: bool) -> fl
 def need(
     dial: int, channels: Iterable[int], zero_if: bool, avoid: Iterable[int] = ()
 ) -> tuple[float, float]:
-    """5.1's need: (the least rate at which one center holds every channel of the dial's band, that center)."""
+    """The need: (the least rate at which one center holds every channel of the dial's band, that center)."""
     mine, others = _split(dial, channels)
     c = _need_center(mine, mine + others + list(avoid), zero_if)
     rate = max(
@@ -203,7 +203,7 @@ def need(
 def fit_rate(
     need_hz: float, current: float, rates: Sequence[float] | None, maximum: float | None
 ) -> tuple[float, str | None]:
-    """5.1's rate for `p25 fit`: (the rate, why it isn't the need's when it falls short). Never lowered. A device with
+    """The rate for `p25 fit`: (the rate, why it isn't the need's when it falls short). Never lowered. A device with
     a list of rates: the lowest listed rate at or above the need, else its highest (`maximum` doesn't apply). Without
     a list: the need rounded up to a whole MS/s, never above `maximum` (the maximum itself when the whole rate is above
     it); without `maximum`, not raised."""
@@ -226,14 +226,14 @@ def fit_rate(
 class Advice:
     low: int  # the band's channels of the site, lowest and highest
     high: int
-    need: float  # the least rate that holds them all (5.1)
+    need: float  # the least rate that holds them all
     rate: float  # the rate `p25 fit` would set (the current one when it can't raise it)
     center: (
         float | None
     )  # the center at that rate; None when nothing holds the dial's channel there
     more: bool  # that rate holds more of them than the current one: `p25 fit` helps
     short: str | None  # why that rate falls short of the need (`fit_rate`'s reason)
-    fits_now: bool  # a center at the current rate holds them all: `c` is enough (R95-3)
+    fits_now: bool  # a center at the current rate holds them all: `c` is enough
 
 
 def advise(
@@ -245,7 +245,7 @@ def advise(
     maximum: float | None,
     avoid: Iterable[int] = (),
 ) -> Advice:
-    """R88-5's advice for a site at `rate` on a device (its listed `rates`, its `maximum` setting): the need, the rate
+    """The advice for a site at `rate` on a device (its listed `rates`, its `maximum` setting): the need, the rate
     `p25 fit` would set, its center, and whether it holds more than `rate` does."""
     channels, avoid = list(channels), list(avoid)
     mine = band_channels(dial, channels)

@@ -1,20 +1,19 @@
-"""The P25 database (DESIGN-M4b section 6): the systems, their sites and talkgroups saved in `p25.sqlite3` in the config
-directory, so follow choices, names and what was learned outlive a restart.
+"""The P25 database: the systems, their sites and talkgroups saved in `p25.sqlite3` in the config directory, so follow
+choices, names and what was learned outlive a restart.
 
-**Memory is the truth; the file mirrors it** (6.2). At the first P25 decoder the store's thread loads the whole file
-once (the systems' tables built and published together: `systems.loaded`), and afterwards the decoder and the panel read
-and write memory only. Every change reaches the file through one ordered queue (6.3): the user's changes as they are
-made (ops, each with the row's value taken under its system's lock), what the decoder heard and learned in flushes
-(every 60 s while the queue is empty, when P25 mode is left, and at exit). Each queue item is one transaction of one
-statement per kind (`INSERT ... SELECT ... FROM json_each(?)`), so SQLite steps once and the GIL is held only to build
-the text.
+**Memory is the truth; the file mirrors it.** At the first P25 decoder the store's thread loads the whole file once (the
+systems' tables built and published together: `systems.loaded`), and afterwards the decoder and the panel read and write
+memory only. Every change reaches the file through one ordered queue: the user's changes as they are made (ops, each
+with the row's value taken under its system's lock), what the decoder heard and learned in flushes (every 60 s while the
+queue is empty, when P25 mode is left, and at exit). Each queue item is one transaction of one statement per kind
+(`INSERT ... SELECT ... FROM json_each(?)`), so SQLite steps once and the GIL is held only to build the text.
 
-**One writer per file** (R44-1): the first tsdr takes `p25.sqlite3.lock`; another loads the file read-only and never
-writes it. **Fail safe** (6.5): a file that can't be read (corrupt, a newer schema, not ours) is never written, moved or
-deleted; tsdr then runs from memory and says so. **Enabled only by the app's startup** (`enable`), never by a decoder
-made in a test or a harness (DISABLED), and never under `TSDR_REDACT_UNIT_IDS=1` (9.3).
+**One writer per file:** the first tsdr takes `p25.sqlite3.lock`; another loads the file read-only and never writes it.
+**Fail safe:** a file that can't be read (corrupt, a newer schema, not ours) is never written, moved or deleted; tsdr
+then runs from memory and says so. **Enabled only by the app's startup** (`enable`), never by a decoder made in a test
+or a harness (DISABLED), and never under `TSDR_REDACT_UNIT_IDS=1`.
 
-States (Table D): disabled, idle (enabled, not opened), loading, ready (the writer), read_only, failed.
+States: disabled, idle (enabled, not opened), loading, ready (the writer), read_only, failed.
 """
 
 from __future__ import annotations
@@ -41,19 +40,17 @@ from tsdr.radio.decoders.p25.systems import Site, SystemState, Talkgroup, Unit, 
 logger = logging.getLogger(__name__)
 
 FILE = "p25.sqlite3"
-SCHEMA_VERSION = 3  # 2 (M4b3): the systems' priority and the units table; 3 (M4c): the sites' imported fields and
-# the systems' names
-# rows per read statement (R49-1; 2,500 since round 58's fixes: a page of the widest rows parsed in one call held the
-# GIL about 60 ms)
+SCHEMA_VERSION = 3  # 2: the systems' priority and the units table; 3: the sites' imported fields and the systems' names
+# rows per read statement (a page of 5,000 of the widest rows parsed in one call held the GIL about 60 ms)
 PAGE_ROWS = 2_500
 # units per read statement (their own pages, column by column: a page of 10,000 of the widest parsed and checked in
 # about 20 ms; few statements, as each costs the store's thread a wait for the GIL beside a busy pipeline)
 UNIT_PAGE_ROWS = 10_000
 READ_AHEAD = 1 << 20  # bytes per read of the file's pass in order before the load
 FLUSH_EVERY_S = 60.0
-BUSY_NOTICE_S = 5.0  # a user's change not committed for this long is shown as not saved yet (R44-5)
+BUSY_NOTICE_S = 5.0  # a user's change not committed for this long is shown as not saved yet
 EXIT_WAIT_S = 2.0
-BUSY_TIMEOUT_S = 2.0  # SQLite's busy timeout (6.1); also the longest the migration's backup waits for a lock (R77-1)
+BUSY_TIMEOUT_S = 2.0  # SQLite's busy timeout; the longest the migration's backup waits for a lock
 _BACKUP_POLL_S = 0.05  # the backup's tries at a lock taken by another program, and its check for an exit, this often
 _BACKOFF_S = (0.05, 0.1, 0.2, 0.5, 1.0, 2.0)
 _TRANSIENT = {5, 6}  # SQLITE_BUSY, SQLITE_LOCKED (primary result codes)
@@ -103,7 +100,7 @@ CREATE TABLE talkgroups (
 """
     + _UNITS
 )
-# An older file migrated forward (6.5): each version's step from the one before, one transaction after a backup
+# An older file migrated forward: each version's step from the one before, one transaction after a backup
 _MIGRATIONS = {
     2: "ALTER TABLE systems ADD COLUMN priority INTEGER;" + _UNITS,
     3: "ALTER TABLE systems ADD COLUMN name TEXT;"
@@ -137,8 +134,8 @@ _KEYS = {
     "talkgroups": 3,
     "units": 3,
 }  # the primary key: the leading columns
-# The columns' types as the load checks them (SQLite doesn't enforce a declared type: R58-2): every other column is an
-# integer, NOT NULL unless named here
+# The columns' types as the load checks them (SQLite doesn't enforce a declared type): every other column is an integer,
+# NOT NULL unless named here
 _TEXT = {
     "nacs",
     "alias",
@@ -157,8 +154,8 @@ _NULLABLE = {"cc_hz", "follow", "alias", "name", "description", "mode", "tag", "
 
 
 def _columns(table: str, version: int) -> tuple[str, ...]:
-    """A table's columns in a file of schema `version`: version 1 (M4b2's) has no priority and no units table; version 2
-    (M4b3's) no system name and no site's imported fields."""
+    """A table's columns in a file of schema `version`: version 1 has no priority and no units table; version 2 no
+    system name and no site's imported fields."""
     if table == "units" and version < 2:
         return ()
     if table == "systems" and version < 3:
@@ -169,7 +166,7 @@ def _columns(table: str, version: int) -> tuple[str, ...]:
 
 
 # The forms of the `keys` and `nacs` texts tsdr writes: "alg,kid,ms;..." and "nac,ms;..." (ASCII digits; a time may be
-# negative). Every field's digits are bounded, so whatever they admit converts and divides (R62-1: a time of 312 digits
+# negative). Every field's digits are bounded, so whatever they admit converts and divides (a time of 312 digits
 # overflowed the float in `key_list`): an algorithm or a NAC 1-5 digits, a key ID 1-10, a time 1-16 (tsdr writes 13)
 _KEY = r"[0-9]{1,5},[0-9]{1,10},-?[0-9]{1,16}"
 _NAC = r"[0-9]{1,5},-?[0-9]{1,16}"
@@ -180,8 +177,8 @@ _CHANNELS_FORM = re.compile(r"(?:[0-9]{1,10}(?:;[0-9]{1,10})*)?")
 
 
 def _upsert(table: str) -> str:
-    """One statement for many rows: a JSON array of row arrays (R48-1; `WHERE true`: SQLite's rule for an upsert after a
-    SELECT, R49-3)."""
+    """One statement for many rows: a JSON array of row arrays (`WHERE true`: SQLite's rule for an upsert after a
+    SELECT)."""
     cols = _COLUMNS[table]
     key = cols[: _KEYS[table]]
     picks = ", ".join(f"value->>{i}" for i in range(len(cols)))
@@ -290,7 +287,7 @@ def _statements(w: Write) -> list[tuple[str, tuple]]:
         out: list[tuple[str, tuple]] = [(_SQL["systems"], (json.dumps([row]),))]
         if w.kind == "all":
             out.append((_CLEAR_OVERRIDES, w.key))
-        # a sites import: one transaction, the system's row, its sites, their deletes (R91-1)
+        # a sites import: one transaction, the system's row, its sites, their deletes
         if w.kind == "site_import":
             _, sites, gone = w.rows
             if sites:
@@ -302,7 +299,7 @@ def _statements(w: Write) -> list[tuple[str, tuple]]:
         return [(_SQL["sites"], (json.dumps(_site_rows(w.key, w.rows)),))]
     if w.kind == "site_delete":
         return [(_DELETE_SITES, (*w.key, json.dumps([list(k) for k in w.rows])))]
-    if w.kind == "system_delete":  # children first (I29), one transaction (DESIGN-M4c section 8)
+    if w.kind == "system_delete":  # children first, in one transaction
         return [
             (f"DELETE FROM {table} WHERE wacn = ? AND sysid = ?", w.key)
             for table in ("units", "talkgroups", "sites", "systems")
@@ -345,7 +342,7 @@ class P25Store:
     def __init__(
         self, directory: Path, *, threaded: bool = True, clock: Callable[[], float] = time.monotonic
     ) -> None:
-        # absolute, so the lock, the reader and the writer name one file whatever the working directory (R63-1)
+        # absolute, so the lock, the reader and the writer name one file whatever the working directory
         self.directory = Path(directory).absolute()
         self.path = self.directory / FILE
         self.state = "idle"
@@ -373,8 +370,8 @@ class P25Store:
     # --- the main thread's ---
 
     def open(self) -> None:
-        """At the first P25 decoder (Table D): take the writer's lock or go read-only, then load on the store's thread.
-        Nothing exists in memory until the load is done."""
+        """At the first P25 decoder: take the writer's lock or go read-only, then load on the store's thread. Nothing
+        exists in memory until the load is done."""
         with self._lock:
             if self.state != "idle":
                 return
@@ -402,7 +399,7 @@ class P25Store:
 
     def flush(self) -> None:
         """A flush of what the decoder changed (leaving P25 mode, exit; any thread): the rows' values taken and queued
-        under each system's lock (6.3)."""
+        under each system's lock."""
         if self.state == "ready":
             systems.flush_all()
 
@@ -412,7 +409,7 @@ class P25Store:
             return self.accepted - self.committed + self.unsaved
 
     def busy(self) -> int:
-        """User changes queued more than BUSY_NOTICE_S ago and not committed (the panel's notice: R44-5)."""
+        """User changes queued more than BUSY_NOTICE_S ago and not committed (the panel's notice)."""
         now = self._clock()
         with self._lock:
             return sum(i.user for i in self._pending if now - i.queued > BUSY_NOTICE_S)
@@ -439,13 +436,12 @@ class P25Store:
 
     def shutdown(self, timeout: float = EXIT_WAIT_S) -> int:
         """At exit, after the decoders are closed (their calls logged, their flushes queued): the final flush, waited on
-        for `timeout` at most, the lock released. The user's changes not saved, logged and returned (Table D)."""
+        for `timeout` at most, the lock released. The user's changes not saved, logged and returned."""
         if self._closed:
             return 0
         self._closed = True
-        if (
-            self.state == "ready"
-        ):  # an exit during the load writes nothing: no change was accepted then (12.15b)
+        # an exit during the load writes nothing: no change was accepted then
+        if self.state == "ready":
             systems.flush_all()
         self._queue.put(_STOP)
         if self._thread is not None:
@@ -473,13 +469,13 @@ class P25Store:
                     self.tick()
                 elif not self._handle(item):
                     return
-            except Exception as e:  # noqa: BLE001 - the store's thread must not die quietly (R58-2): any error in a
-                # load, a commit or a flush fails the store as a write error does (Table D: FAILED, warned, counted)
+            except Exception as e:  # noqa: BLE001 - the store's thread must not die quietly: any error in a load, a
+                # commit or a flush fails the store as a write error does (FAILED, warned, counted)
                 logger.error("p25_db_internal_error error=%r", e, exc_info=True)
                 self._fail(f"internal error: {e!r}")
 
     def run_pending(self) -> None:
-        """Without a thread (the sequence grid): handle everything queued now, in order."""
+        """Without a thread (tests): handle everything queued now, in order."""
         while True:
             try:
                 item = self._queue.get_nowait()
@@ -489,7 +485,7 @@ class P25Store:
                 return
 
     def tick(self, now: float | None = None) -> None:
-        """The periodic flush: every FLUSH_EVERY_S, only while the queue is empty (Table D)."""
+        """The periodic flush: every FLUSH_EVERY_S, only while the queue is empty."""
         now = self._clock() if now is None else now
         if (
             self.state == "ready"
@@ -513,7 +509,7 @@ class P25Store:
             systems.flush_all()  # into this queue: handled next
 
     def _commit(self, item: _Item) -> None:
-        """One item, one transaction; a busy file retried without limit, anything else fails the store (6.5)."""
+        """One item, one transaction; a busy file retried without limit, anything else fails the store."""
         tries = 0
         while self.state == "ready":
             db = self._db
@@ -557,7 +553,7 @@ class P25Store:
         systems.set_sink(self._not_saved)
         logger.warning("p25_db_failed reason=%r", reason)
         if not self._published:
-            # failed during the load: empty tables published (6.5); the devices paused for it resume
+            # failed during the load: empty tables published; the devices paused for it resume
             self._published = True
             systems.loaded({}, self._not_saved)
             _notify_load(None)
@@ -568,7 +564,7 @@ class P25Store:
                 self.unsaved += 1
         return False
 
-    # --- opening and the load (6.1, 6.2) ---
+    # --- opening and the load ---
 
     def _take_lock(self) -> str | None:
         """The writer's lock; None when taken, else why this tsdr is read-only."""
@@ -598,20 +594,20 @@ class P25Store:
     def _read_file(
         self, writer: bool, alone: bool
     ) -> tuple[int, dict[tuple[int, int], SystemState]]:
-        """The file checked and read whole through one read-only connection before the writer opens it (R58-2: never
-        touched if damaged): its schema version (0: none yet) and its systems' tables. LoadError for a file that must
-        not be touched. `writer`: this tsdr writes it (an older schema then gets the full check before its migration).
-        `alone`: no other tsdr holds the writer's lock (so none writes the file meanwhile)."""
+        """The file checked and read whole through one read-only connection before the writer opens it (never touched if
+        damaged): its schema version (0: none yet) and its systems' tables. LoadError for a file that must not be
+        touched. `writer`: this tsdr writes it (an older schema then gets the full check before its migration). `alone`:
+        no other tsdr holds the writer's lock (so none writes the file meanwhile)."""
         if not self.path.exists() or self.path.stat().st_size == 0:
             return 0, {}
         # Read through once, in order, so the page reads below find it cached: after a reboot SQLite's own reads, page
-        # by page out of order, took 1.2 s for the envelope's widest file, against 0.07 s for this pass (the GIL
+        # by page out of order, took 1.2 s for the largest file planned for, against 0.07 s for this pass (the GIL
         # released)
         with open(self.path, "rb") as f:
             while f.read(READ_AHEAD):
                 pass
-        # the literal path encoded (R63-1: unencoded, a `%2D`, `#` or `?` in the directory's name made SQLite open
-        # another file than the lock's and the writer's)
+        # the literal path encoded (unencoded, a `%2D`, `#` or `?` in the directory's name made SQLite open another file
+        # than the lock's and the writer's)
         uri = f"{self.path.as_uri()}?mode=ro"
         try:
             return self._read_uri(uri, writer)
@@ -625,9 +621,10 @@ class P25Store:
                 or not self._wal_empty()
             ):
                 raise
-            # R76-1: a WAL file is read through its `-shm`, which SQLite must create (a read-only directory) or grow (a
-            # full disk) even to read. The file a clean exit left is whole and current without it (no `-wal`), and
-            # nobody else writes it: read as immutable (SQLite's answer, wal.html "Read-only databases")
+            # a WAL file is read through its `-shm`, which SQLite must create (a read-only directory) or grow (a full
+            # disk) even to read. The file a clean exit left is whole and current without it (no `-wal`), and nobody
+            # else writes it: read as immutable (SQLite's answer in its documentation, "Read-only databases":
+            # https://www.sqlite.org/wal.html)
             logger.warning("p25_db_read_immutable reason=%r", str(e))
             return self._read_uri(f"{uri}&immutable=1", writer)
 
@@ -650,7 +647,7 @@ class P25Store:
 
     def _check(self, db: sqlite3.Connection, writer: bool) -> int:
         """The file's integrity and schema version, checked first; it begins the one read transaction the whole load
-        reads in (R63-2: page by page, a second tsdr's load mixed commits the writer made meanwhile)."""
+        reads in (page by page, a second tsdr's load mixed commits the writer made meanwhile)."""
         try:
             db.execute("BEGIN")
             ok = db.execute("PRAGMA quick_check").fetchone()[0]
@@ -665,8 +662,8 @@ class P25Store:
         if version == 0 and tables:
             raise LoadError("not a tsdr P25 database")
         if writer and version < SCHEMA_VERSION:
-            # to be migrated: the full check first (R45-3), as a migration rewrites the file; a read-only tsdr never
-            # migrates, so it checks as before (L75-2)
+            # to be migrated: the full check first, as a migration rewrites the file; a read-only tsdr never migrates,
+            # so it checks as before
             try:
                 ok = db.execute("PRAGMA integrity_check").fetchone()[0]
             except sqlite3.Error as e:
@@ -677,7 +674,7 @@ class P25Store:
 
     def _connect(self, version: int) -> sqlite3.Connection:
         """The writer's connection: the file made (mode 0600) and its schema written when new; an older schema migrated
-        forward after a backup (6.5); WAL."""
+        forward after a backup; WAL."""
         if not self.path.exists():
             os.close(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         db = sqlite3.connect(
@@ -685,7 +682,7 @@ class P25Store:
         )
         try:
             if 0 < version < SCHEMA_VERSION:
-                self._backup(db, version)  # before anything changes the file (6.1's opening order)
+                self._backup(db, version)  # before anything changes the file
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=NORMAL")
             if version == 0:  # one transaction: the tables and the version together
@@ -710,12 +707,12 @@ class P25Store:
 
     def _backup(self, db: sqlite3.Connection, version: int) -> None:
         """The file as it is, copied by SQLite's backup API (its WAL's committed contents included) to
-        `p25.sqlite3.v<N>.bak`, private before any data is in it (it holds what the file does: R46-13). A lock held by
-        another program is waited on for BUSY_TIMEOUT_S at most, and an exit ends the wait (R77-1): the API itself
-        retries a lock without limit, which kept a file read whole from being published."""
+        `p25.sqlite3.v<N>.bak`, private before any data is in it (it holds what the file does). A lock held by another
+        program is waited on for BUSY_TIMEOUT_S at most, and an exit ends the wait: the API itself retries a lock
+        without limit, which kept a file read whole from being published."""
         backup = self.directory / f"{FILE}.v{version}.bak"
         with contextlib.suppress(FileNotFoundError):
-            backup.unlink()  # an earlier one (a link itself, never what it points to: R75-2)
+            backup.unlink()  # an earlier one (a link itself, never what it points to)
         deadline = time.monotonic() + BUSY_TIMEOUT_S
 
         def waited(status: int, _remaining: int, _pages: int) -> None:
@@ -742,8 +739,8 @@ class P25Store:
         logger.info("p25_db_backup schema=%d", version)
 
     def _load(self) -> None:
-        """One phase (R47-1): every table read, the systems' tables built, then published at once; the collector paused
-        meanwhile and the result frozen (R47-3, R48-6). Run by the store's thread."""
+        """One phase: every table read, the systems' tables built, then published at once; the collector paused
+        meanwhile and the result frozen. Run by the store's thread."""
         t0 = time.monotonic()
         why_ro = self._take_lock()
         was_enabled = gc.isenabled()
@@ -764,8 +761,8 @@ class P25Store:
                         self._db = self._connect(version)
                     except (sqlite3.Error, OSError) as e:
                         # read whole, but it can't be written (a full disk at the migration's backup, a lock held by
-                        # another program, ...): what was read stays in memory, and the file as it was (R75-1; Table D's
-                        # read-only rule: "migrated in memory only, never written")
+                        # another program, ...): what was read stays in memory, and the file as it was (as an older
+                        # schema read without the lock: migrated in memory only, never written)
                         self._release()
                         why_ro = f"can't write it ({e})"
                         logger.warning("p25_db_unwritable reason=%r", why_ro)
@@ -781,7 +778,7 @@ class P25Store:
         try:
             systems.loaded(tables, sink)
         finally:
-            _notify_load(None)  # the paused devices resume, whatever publishing raised (L1)
+            _notify_load(None)  # the paused devices resume, whatever publishing raised
         self._last_flush = self._clock()
         logger.info(
             "p25_db_loaded state=%s systems=%d talkgroups=%d seconds=%.3f",
@@ -792,9 +789,9 @@ class P25Store:
         )
 
     def _read(self, db: sqlite3.Connection, version: int) -> dict[tuple[int, int], SystemState]:
-        """Every table checked, then read in keyset pages of PAGE_ROWS rows, one statement each (R48-1, R49-1); a child
-        row whose system has no row is logged and skipped (R48-2). A value of the wrong type or form is LoadError: the
-        file's content is external data (bit rot, a hand edit), checked before anything uses it (R58-2)."""
+        """Every table checked, then read in keyset pages of PAGE_ROWS rows, one statement each; a child row whose
+        system has no row is logged and skipped. A value of the wrong type or form is LoadError: the file's content is
+        external data (bit rot, a hand edit), checked before anything uses it."""
         for table in _COLUMNS:
             cols = _columns(table, version)
             if not cols or table == "units":
@@ -872,7 +869,7 @@ class P25Store:
             owner.loaded(row)
         after: list | None = None
         while version >= 2:
-            # 100,000 units in the envelope: few statements (beside a busy pipeline each waits for the GIL), each
+            # up to 100,000 units planned for: few statements (beside a busy pipeline each waits for the GIL), each
             # column an array, checked and converted column by column and the units made in C (map, zip)
             if after is None:
                 (text,) = db.execute(_UNITS_PAGE, (UNIT_PAGE_ROWS,)).fetchone()
@@ -880,9 +877,7 @@ class P25Store:
                 (text,) = db.execute(_UNITS_PAGE_AFTER, (*after, UNIT_PAGE_ROWS)).fetchone()
             cols = json.loads(text)
             for col, ok in zip(cols, _UNIT_TYPES, strict=True):
-                if (
-                    not set(map(type, col)) <= ok
-                ):  # `_type_check`'s rule, as the talkgroups' (R58-2)
+                if not set(map(type, col)) <= ok:  # `_type_check`'s rule, as the talkgroups'
                     i = next(i for i, v in enumerate(col) if type(v) not in ok)
                     key = [cols[0][i], cols[1][i], cols[2][i]]
                     raise LoadError(
@@ -934,7 +929,7 @@ class P25Store:
 
 _store: P25Store | None = None
 # Told of a device whose P25 decoder runs while the store loads (its first batch: to be paused), and with None when the
-# load ends (the store's thread: resume them) (DESIGN-M4c 12.15b)
+# load ends (the store's thread: resume them)
 _load_listeners: list[Callable[[str | None], None]] = []
 
 
@@ -960,7 +955,7 @@ def _notify_load(device_id: str | None) -> None:
 
 def enable(directory: Path) -> P25Store | None:
     """The app's startup (TUI and headless): the store for the config directory, opened at the first P25 decoder. Not
-    under TSDR_REDACT_UNIT_IDS=1 (9.3)."""
+    under TSDR_REDACT_UNIT_IDS=1."""
     global _store
     if units.redacted():
         return None
@@ -990,6 +985,6 @@ def shutdown() -> int:
 
 
 def set_store(store: P25Store | None) -> None:
-    """Tests and the sequence grid: this store (or none) as the process's."""
+    """Tests: this store (or none) as the process's."""
     global _store
     _store = store

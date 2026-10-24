@@ -125,7 +125,7 @@ def _page(
         + _freq(1, 592.0, "853.5000", False)
     )
     # RFSS 2's site 001: its name on three lines; its first frequency 3.24 under the name's third line, its CTRL mark
-    # 4.68 under it (round 106, R106-2)
+    # 4.68 under it
     words += _site(1, 620.26, 2, 1, "2B7", ["East", "Ridge", "Tower"], "Butler", "2 · 1")
     words += _freq(1, 652.76, "853.0125", True) + _freq(1, 672.0, "853.2625", False)
     words += _site(1, 700.0, 1, 2, "", ["South"], "Erie", "5 · 2")
@@ -138,7 +138,7 @@ def _page(
     words += [(2, 547.0, 30.0, "Erie")]
     words += _freq(2, 70.0, "773.00625", False)
     # RFSS 2's site 002 at the bottom of page 2, its name's first line only; page 3 repeats its numbers with the name's
-    # rest and part of its count (an A3 print), then its frequencies (R107-1)
+    # rest and part of its count (an A3 print), then its frequencies
     words += _site(2, 1170.0, 2, 2, "2B8", ["West"], "Mercer", "2 · 1")
     words += [(3, 274.5, 30.1, "2"), (3, 286.0, 30.1, "(2)"), (3, 320.7, 30.1, "002")]
     words += [(3, 344.0, 30.1, "(2)"), (3, 415.7, 30.1, "Valley"), (3, 637.0, 30.1, "FREQS")]
@@ -158,20 +158,20 @@ def _page(
     words += _talkgroup(
         4, 1170.0, "104", "068", "FD Tac", ["Fire Tac 1 - Ch", "1"], "Fire-Tac", cut=True
     )
-    # Page 5: the cut row's second line carried over the break, though its word is in the row already (R107-3); the
+    # Page 5: the cut row's second line carried over the break, though its word is in the row already; the
     # category's last row at the bottom
     words += [(5, 496.2, 7.0, "1")]
     words += _talkgroup(5, 27.4, "105", "069", "PD Ops", ["Police Operations"], "Law Talk")
     words += _talkgroup(5, 1170.0, "106", "06a", "PD Rec", ["Police Records"], "Law Talk")
-    # Page 6: the last row's description printed again before the next category (R107-2); that category's first row cut
-    # at the bottom, its description's first line only
+    # Page 6: the last row's description printed again before the next category; that category's first row cut at the
+    # bottom, its description's first line only
     words += [(6, x, 7.0, w) for x, w in ((496.2, "Police"), (536.2, "Records"))]
     words += [(6, 350.0, 60.0, "Fire"), (6, 438.2, 63.5, "Copy")]
     words += [(6, x, 80.0, w) for w, x in talkgroups_head]
     words += _talkgroup(
         6, 1170.0, "201", "0c9", "FD Grnd", ["County Fire", "Ground"], "Fire-Tac", cut=True
     )
-    # Page 7: its numbers again, with its description's rest under them (an A3 print: R107-1), then the last row
+    # Page 7: its numbers again, with its description's rest under them (an A3 print), then the last row
     words += _talkgroup(7, 30.1, "201", "0c9", "FD Grnd", [], "Fire-Tac")
     words += [(7, 496.2, 36.4, "Ground")]
     words += _talkgroup(7, 56.6, "202", "0ca", "FD Tac2", ["Fire Tactical 2"], "Fire-Tac")
@@ -203,16 +203,14 @@ def _tsv(path: Path, scale: float = 1.0, **kwargs) -> Path:
     return path
 
 
-@pytest.mark.parametrize("scale", [1.0, 0.727])  # 0.727: another print scale (round 106's lead)
+@pytest.mark.parametrize("scale", [1.0, 0.727])  # 0.727: another print scale
 def test_the_helper_writes_what_tsdr_imports(tmp_path, scale):
     out = tmp_path / "out"
     assert helper.main([str(_tsv(tmp_path / "page.tsv", scale)), str(out), "example"]) == 0
     systems = sites_import.parse((out / "example_sites.csv").read_bytes())
     assert list(systems) == [(0xBEE05, 0x2A1)]
     system = systems[(0xBEE05, 0x2A1)]
-    assert (
-        system.name == "Example County Radio Network"
-    )  # on every row (DESIGN-M4c section 3), its two lines joined
+    assert system.name == "Example County Radio Network"  # on every row, its two lines joined
     assert system.sites == {
         (0x2A1, 1, 1): (
             "North Hill",
@@ -221,7 +219,7 @@ def test_the_helper_writes_what_tsdr_imports(tmp_path, scale):
             (851_012_500,),
             (852_250_000, 853_500_000),
         ),
-        # the same site number in another RFSS: a site of its own (R106-1), its first channel a control one (R106-2)
+        # the same site number in another RFSS: a site of its own, its first channel a control one
         (0x2A1, 2, 1): ("East Ridge Tower", "Butler", 0x2B7, (853_012_500,), (853_262_500,)),
         # cut by a page break: one site, every channel once
         (0x2A1, 1, 2): (
@@ -231,7 +229,7 @@ def test_the_helper_writes_what_tsdr_imports(tmp_path, scale):
             (769_406_250, 770_156_250),
             (771_006_250, 772_506_250, 773_006_250),
         ),
-        # cut by a page break, its numbers repeated with the rest of its name (R107-1)
+        # cut by a page break, its numbers repeated with the rest of its name
         (0x2A1, 2, 2): ("West Valley", "Mercer", 0x2B8, (851_512_500,), (851_762_500,)),
     }
     talkgroups = rr_import.parse((out / "example_talkgroups.csv").read_bytes())
@@ -244,12 +242,12 @@ def test_the_helper_writes_what_tsdr_imports(tmp_path, scale):
         "102": ("PD Tac", "Police Tactical", "DE", "Law Tac", "Police"),
         # its description wraps above it at the top of a page, beside the line 102 printed again there
         "103": ("FD Disp", "Fire Dispatch", "D", "Fire Dispatch", "Police"),
-        # its last line carried over the break, though its word is in the row already (R107-3)
+        # its last line carried over the break, though its word is in the row already
         "104": ("FD Tac", "Fire Tac 1 - Ch 1", "D", "Fire-Tac", "Police"),
         "105": ("PD Ops", "Police Operations", "D", "Law Talk", "Police"),
-        # the category's last row, printed again on the next page (R107-2)
+        # the category's last row, printed again on the next page
         "106": ("PD Rec", "Police Records", "D", "Law Talk", "Police"),
-        # its two copies joined (R107-1)
+        # its two copies joined
         "201": ("FD Grnd", "County Fire Ground", "D", "Fire-Tac", "Fire"),
         "202": ("FD Tac2", "Fire Tactical 2", "D", "Fire-Tac", "Fire"),
         # its first line also left at the bottom of the page before (an A3 print)
@@ -277,13 +275,13 @@ def test_pages_it_doesnt_know_are_refused(tmp_path, capsys):
     )
     assert helper.main([str(other), str(tmp_path / "out")]) == 2
     assert "no sites table" in capsys.readouterr().err
-    # a talkgroups table whose header lost a column (R106-3)
+    # a talkgroups table whose header lost a column
     changed = _tsv(
         tmp_path / "changed.tsv", talkgroups_head=[h for h in TG_HEAD if h[0] != "ALPHA"]
     )
     assert helper.main([str(changed), str(tmp_path / "out")]) == 2
     assert "talkgroups table's header" in capsys.readouterr().err
-    # neither a PDF nor pdftotext's text (a saved web page in another encoding: R106-4)
+    # neither a PDF nor pdftotext's text (a saved web page in another encoding)
     html = tmp_path / "page.html"
     html.write_bytes(b"<html>\xff\xfe caf\xe9</html>")
     assert helper.main([str(html), str(tmp_path / "out")]) == 2

@@ -1,6 +1,6 @@
-"""The P25 activity log (DESIGN-M4b 9.4, Table F): a CSV row per call closed while it is on, the header once, the file
-private, made again when deleted; a write that fails puts it in ERROR, the rows after it counted as lost; a cell a
-spreadsheet would read as a formula is written as text; unit IDs masked under TSDR_REDACT_UNIT_IDS=1."""
+"""The P25 activity log: a CSV row per call closed while it is on, the header once, the file private, made again when
+deleted; a write that fails puts it in ERROR, the rows after it counted as lost; a cell a spreadsheet would read as a
+formula is written as text; unit IDs masked under TSDR_REDACT_UNIT_IDS=1."""
 
 import csv
 import errno
@@ -111,8 +111,8 @@ def test_unit_ids_are_masked_under_the_switch(tmp_path, log, monkeypatch):
 
 
 def test_a_write_cut_short_leaves_no_torn_row_and_is_counted(tmp_path, log, monkeypatch):
-    # R79-1: a disk with room for part of a row wrote that part and said nothing: the row lost uncounted, the next one
-    # glued to it. The part is taken back and the write is an error (ERROR, the row counted, warned once).
+    # a disk with room for part of a row wrote that part and said nothing: the row lost uncounted, the next one glued
+    # to it. The part is taken back and the write is an error (ERROR, the row counted, warned once).
     path = tmp_path / "calls.csv"
     log.start(path)
     log.row("rtl0", _entry(1001), ())
@@ -145,8 +145,8 @@ def test_a_write_cut_short_leaves_no_torn_row_and_is_counted(tmp_path, log, monk
 
 
 def test_a_fifo_is_refused_and_never_holds_up_the_exit(tmp_path, log):
-    # R79-6: a FIFO as the log file was accepted; once its reader had gone the writer waited in `open` for good, and the
-    # exit waited on the writer: tsdr never ended.
+    # a FIFO as the log file was accepted; once its reader had gone the writer waited in `open` for good, and the exit
+    # waited on the writer: tsdr never ended.
     fifo = tmp_path / "pipe"
     os.mkfifo(fifo)
     with pytest.raises(ValueError, match="not a regular file"):
@@ -162,8 +162,8 @@ def test_a_fifo_is_refused_and_never_holds_up_the_exit(tmp_path, log):
 
 
 def test_a_row_it_cant_encode_is_an_error_and_the_writer_lives_on(tmp_path, log, monkeypatch):
-    # L80-1 (R79-1's class): an exception other than OSError ended the listener's thread: the log stayed ON, the rows
-    # after it lost uncounted, every drain waiting its full budget.
+    # an exception other than OSError ended the listener's thread: the log stayed ON, the rows after it lost
+    # uncounted, every drain waiting its full budget.
     path = tmp_path / "calls.csv"
     log.start(path)
     monkeypatch.setattr(
@@ -179,8 +179,8 @@ def test_a_row_it_cant_encode_is_an_error_and_the_writer_lives_on(tmp_path, log,
 def test_a_row_for_the_file_before_a_switch_that_fails_is_counted_and_said(
     tmp_path, log, monkeypatch
 ):
-    # R81-2: a row queued for the old file before `p25 log <new>`, its write failing after the switch, was dropped:
-    # not counted, warned or reported. It is counted as the earlier file's, said once and by `off`; the new file works.
+    # a row queued for the old file before `p25 log <new>`, its write failing after the switch, was dropped: not
+    # counted, warned or reported. It is counted as the earlier file's, said once and by `off`; the new file works.
     old, new = tmp_path / "old.csv", tmp_path / "new.csv"
     gate = threading.Event()
     write = log._write

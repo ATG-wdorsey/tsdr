@@ -100,7 +100,7 @@ class DABDecoder(Demodulator):
     Differential decoding: each symbol's carriers are multiplied by the
     conjugate of the previous symbol's carriers, producing one complex
     differential product per carrier per symbol. The products are frequency
-    de-interleaved (ETSI section 14.6 permutation) and rotated by π/2 to
+    de-interleaved (ETSI EN 300 401 section 14.6 permutation) and rotated by π/2 to
     align the DQPSK constellation ({±45°, ±135°}) onto the I/Q axes for
     soft-bit extraction. Soft bits are computed as (-imag, +real) of the
     normalized products, yielding 3072 soft bits per symbol (1536 carriers

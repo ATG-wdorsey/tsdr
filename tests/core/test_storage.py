@@ -37,8 +37,8 @@ def test_a_bandplan_in_another_encoding_loads(tmp_path: Path, encoding: str) -> 
 def test_a_save_where_the_config_directory_cant_be_made_is_logged_not_raised(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Q166: the directory's mkdir ran outside the save's guard, so a key that saves (a memory,
-    # a history) could end the app when the config directory can't be made.
+    # the directory's mkdir ran outside the save's guard, so a key that saves (a memory, a
+    # history) could end the app when the config directory can't be made.
     (tmp_path / "a_file").write_text("")
     monkeypatch.setattr(storage, "config_dir", lambda: tmp_path / "a_file" / "cfg")
     storage.save_toml("memories.toml", {"memory": []})
@@ -48,8 +48,8 @@ def test_a_save_where_the_config_directory_cant_be_made_is_logged_not_raised(
 def test_a_save_that_fails_midway_leaves_the_saved_file_and_says_so(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # R67-1/O1: a save truncated the file and then wrote it, so a full disk left half a file and
-    # the next start loaded no memories; and a failed save was only logged.
+    # a save truncated the file and then wrote it, so a full disk left half a file and the next
+    # start loaded no memories; and a failed save was only logged.
     storage.save_toml("memories.toml", {"memory": [{"name": "kept"}]})
     before = (tmp_path / "memories.toml").read_bytes()
     failed: list[str] = []
@@ -93,7 +93,7 @@ def test_a_save_keeps_a_symlinked_file_a_link_with_its_permissions(tmp_path: Pat
 def test_the_temporary_file_is_never_less_private_than_the_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # R68-5: it had the umask's mode until a chmod after the data (beside a 0600 devices.toml).
+    # it had the umask's mode until a chmod after the data (beside a 0600 devices.toml).
     storage.save_toml("devices.toml", {"device": []})
     (tmp_path / "devices.toml").chmod(0o600)
     seen: list[int] = []
@@ -113,7 +113,7 @@ def test_the_temporary_file_is_never_less_private_than_the_file(
 def test_two_unreadable_files_in_one_second_are_both_kept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # R68-3: the second took the first's name.
+    # the second took the first's name.
     monkeypatch.setattr(storage.time, "strftime", lambda _fmt: "20261020-230000")
     for text in (b"first = ", b"second = "):
         (tmp_path / "memories.toml").write_bytes(text)
@@ -123,7 +123,7 @@ def test_two_unreadable_files_in_one_second_are_both_kept(
 
 
 def test_an_unreadable_symlinked_file_sets_its_target_aside(tmp_path: Path) -> None:
-    # R68-4: the link was set aside, and later saves made a regular file in its place.
+    # the link was set aside, and later saves made a regular file in its place.
     target = tmp_path / "dotfiles" / "memories.toml"
     target.parent.mkdir()
     target.write_bytes(b"broken = ")
@@ -137,8 +137,8 @@ def test_an_unreadable_symlinked_file_sets_its_target_aside(tmp_path: Path) -> N
 
 
 def test_a_file_that_cant_be_read_now_is_neither_moved_nor_saved_over(tmp_path: Path) -> None:
-    # R68-2/L4: a passing read error moved a good file aside; a file that couldn't be set aside
-    # was written over by a later save.
+    # a passing read error moved a good file aside; a file that couldn't be set aside was
+    # written over by a later save.
     path = tmp_path / "config.toml"
     path.write_bytes(b"[engine]\naudio_volume = 0.5\n")
     path.chmod(0)
@@ -159,7 +159,7 @@ def test_a_file_that_cant_be_read_now_is_neither_moved_nor_saved_over(tmp_path: 
 
 
 def test_notices_before_the_app_and_after_it_are_held(tmp_path: Path) -> None:
-    # R68-1: a file set aside at startup was only in the log; L1: so were the saves at exit.
+    # a file set aside at startup was only in the log; so were the saves at exit.
     (tmp_path / "memories.toml").write_bytes(b"broken = ")
     storage.load_toml("memories.toml")
     shown: list[str] = []
@@ -174,7 +174,7 @@ def test_notices_before_the_app_and_after_it_are_held(tmp_path: Path) -> None:
 def test_a_save_that_keeps_failing_says_so_once_until_it_saves(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # R69-3: every failed flush added a line to the console.
+    # every failed flush added a line to the console.
     notices: list[str] = []
     storage.set_notice_hook(lambda text: notices.append(text) or True)
     real = storage._write_atomic
@@ -196,7 +196,7 @@ def test_a_save_that_keeps_failing_says_so_once_until_it_saves(
 
 
 def test_a_notice_the_app_cant_take_is_held(tmp_path: Path) -> None:
-    # R69-13: a notice posted after the app's queue closed was lost.
+    # a notice posted after the app's queue closed was lost.
     storage.set_notice_hook(lambda _text: False)
     try:
         (tmp_path / "memories.toml").write_bytes(b"broken = ")
@@ -207,8 +207,8 @@ def test_a_notice_the_app_cant_take_is_held(tmp_path: Path) -> None:
 
 
 def test_a_file_unreadable_at_the_start_stays_protected_when_it_reads_again(tmp_path: Path) -> None:
-    # R70-1: lifting the protection on a later whole read (R69-4) let the next flush write the
-    # startup defaults over the user's [ui], the app having started without it.
+    # lifting the protection on a later whole read let the next flush write the startup
+    # defaults over the user's [ui], the app having started without it.
     path = tmp_path / "config.toml"
     path.write_bytes(b'[ui]\ntimezone = "Europe/Paris"\n')
     path.chmod(0)
@@ -221,7 +221,7 @@ def test_a_file_unreadable_at_the_start_stays_protected_when_it_reads_again(tmp_
 
 
 def test_a_copy_cut_short_is_removed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # R70-5: a failed copy left a truncated file named like a full one.
+    # a failed copy left a truncated file named like a full one.
     (tmp_path / "memories.toml").write_bytes(b"x" * 4096)
     real_fdopen = storage.os.fdopen
 
@@ -251,7 +251,7 @@ def test_a_copy_cut_short_is_removed(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 def test_each_reason_is_told_with_one_copy(tmp_path: Path) -> None:
-    # R69-10: a second bad section got no notice.
+    # a second bad section got no notice.
     (tmp_path / "config.toml").write_bytes(b"engine = 1\nui = 2\n")
     data = storage.load_toml("config.toml")
     storage.section(data, "engine", "config.toml")
@@ -261,7 +261,7 @@ def test_each_reason_is_told_with_one_copy(tmp_path: Path) -> None:
 
 
 def test_a_deeply_nested_file_is_set_aside(tmp_path: Path) -> None:
-    # R69-8: RecursionError escaped the load.
+    # RecursionError escaped the load.
     (tmp_path / "memories.toml").write_bytes(b"a = " + b"[" * 100_000)
     assert storage.load_toml("memories.toml") == {}
     assert [p for p in tmp_path.iterdir() if ".unreadable-" in p.name]
@@ -291,8 +291,8 @@ def _lookups_fail(
 def test_a_lookup_that_fails_isnt_taken_for_no_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # R71-1: `Path.exists()` answers False for any error; the loads then gave the defaults and
-    # the next save wrote them over the file, with no copy and no notice.
+    # `Path.exists()` answers False for any error; the loads then gave the defaults and the
+    # next save wrote them over the file, with no copy and no notice.
     (tmp_path / "config.toml").write_bytes(b'[ui]\ntimezone = "Europe/Paris"\n')
     (tmp_path / "frequency_history").write_bytes(b"146.52\n")
     _lookups_fail(monkeypatch, tmp_path / "config.toml", tmp_path / "frequency_history", once=True)
@@ -306,7 +306,7 @@ def test_a_lookup_that_fails_isnt_taken_for_no_file(
 def test_a_copy_isnt_skipped_by_a_failing_lookup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # R71-1's class: keep_copy's own existence check skipped the copy and the protection.
+    # keep_copy's own existence check skipped the copy and the protection.
     (tmp_path / "memories.toml").write_bytes(b"memory = 1\n")
     _lookups_fail(monkeypatch, tmp_path / "memories.toml", once=True)
     storage.keep_copy("memories.toml", "a test")
@@ -317,8 +317,8 @@ def test_a_copy_isnt_skipped_by_a_failing_lookup(
 def test_a_set_aside_never_replaces_an_earlier_kept_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # R71-1's class: the free name was found by a lookup that takes an error for "free", and the
-    # rename then replaced the file of that name.
+    # the free name was found by a lookup that takes an error for "free", and the rename then
+    # replaced the file of that name.
     monkeypatch.setattr(storage.time, "strftime", lambda _fmt: "20261021-000000")
     earlier = tmp_path / "memories.toml.unreadable-20261021-000000"
     earlier.write_bytes(b"earlier")
@@ -330,7 +330,7 @@ def test_a_set_aside_never_replaces_an_earlier_kept_file(
 
 
 def test_a_notice_taken_but_never_shown_is_printed_at_exit(tmp_path: Path) -> None:
-    # R71-3: a notice the app's queue took as Quit closed it was neither shown nor printed.
+    # a notice the app's queue took as Quit closed it was neither shown nor printed.
     storage.set_notice_hook(lambda _text: True)  # taken, never shown
     try:
         (tmp_path / "memories.toml").write_bytes(b"broken = ")
@@ -355,8 +355,8 @@ def _linked_config(tmp_path: Path) -> tuple[Path, Path]:
 def test_a_link_whose_lookup_fails_isnt_replaced_by_a_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # R71-1's class: `realpath` took a link whose lookup failed for a file, and the save replaced
-    # the link with a file.
+    # `realpath` took a link whose lookup failed for a file, and the save replaced the link with
+    # a file.
     link, target = _linked_config(tmp_path)
     _lookups_fail(monkeypatch, link, once=False, calls=("lstat",))  # the link's own entry
     storage.save_toml("config.toml", {"ui": {}})
@@ -367,8 +367,8 @@ def test_a_link_whose_lookup_fails_isnt_replaced_by_a_file(
 def test_a_protection_doesnt_rest_on_one_resolution(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # R71-1's class: protected under the resolved path, a file was saved over when a later lookup
-    # of the link failed.
+    # protected under the resolved path, a file was saved over when a later lookup of the link
+    # failed.
     link, target = _linked_config(tmp_path)
     target.chmod(0)
     storage.load_toml("config.toml")

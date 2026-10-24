@@ -120,7 +120,7 @@ P25_LOAD_WAIT_S = 60.0
 
 
 def _wait_for_p25_load() -> None:
-    """A script's next line waits for the P25 database's load (DESIGN-M4c 12.15c), at most P25_LOAD_WAIT_S."""
+    """A script's next line waits for the P25 database's load, at most P25_LOAD_WAIT_S."""
     deadline = time.monotonic() + P25_LOAD_WAIT_S
     while not p25systems.ready() and time.monotonic() < deadline and not _shutdown.is_set():
         _shutdown.wait(0.05)
@@ -137,7 +137,7 @@ def _run_line(line: str) -> None:
 
 def _stdin_loop() -> None:
     for raw in sys.stdin:
-        _wait_for_p25_load()  # a piped script's lines too (DESIGN-M4c 12.15d)
+        _wait_for_p25_load()  # a piped script's lines too
         _run_line(raw)
         if _shutdown.is_set():
             return
@@ -152,8 +152,8 @@ def _persist_prefs_on_change(old: UIModel, new: UIModel) -> None:
 def run_headless(startup_commands: list[str]) -> int:
     init_clock_sync_monitor()
     engine = SDREngine()
-    # as the app starts: what headless saves comes from what was saved (Q173: from the defaults, its saves wrote them
-    # over the user's [ui] and [tuning])
+    # as the app starts: what headless saves comes from what was saved (from the defaults, its saves would write over
+    # the user's [ui] and [tuning])
     model, _ = restore_saved_state(load_preferences())
     # PrefsSync (in TSDRApp) uses a Textual timer for debouncing; headless
     # has no message loop, so subscribe a synchronous persister instead.

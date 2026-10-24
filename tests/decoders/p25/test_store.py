@@ -1,7 +1,7 @@
-"""The P25 database (DESIGN-M4b section 6): what it saves comes back after a restart, every column of every table; a
-deleted talkgroup stays deleted; a file it can't read is left as it is; a second tsdr on the same file only reads it;
-the user's changes made while it loads are applied in order; the RadioReference import's parsing; the sites CSV and a
-re-import's replacement (DESIGN-M4c sections 3-4); the migrations."""
+"""The P25 database: what it saves comes back after a restart, every column of every table; a deleted talkgroup stays
+deleted; a file it can't read is left as it is; a second tsdr on the same file only reads it; the user's changes made
+while it loads are applied in order; the RadioReference import's parsing; the sites CSV and a re-import's replacement;
+the migrations."""
 
 import errno
 import fcntl
@@ -41,7 +41,7 @@ def test_every_column_comes_back(tmp_path):
     store = _open(tmp_path)
     assert store.state == "ready"
     st = systems.confirm(A, 1_760_000_000.25)
-    st.heard(1001, 1_760_000_001.125, True, True, 0x1A5)  # a fractional time (R49-3)
+    st.heard(1001, 1_760_000_001.125, True, True, 0x1A5)  # a fractional time
     st.heard(1001, 1_760_000_002.5, False, False, 0x293)
     st.learn(1001, 0x84, 7, 1_760_000_003.75, True, None)
     st.learn(1001, 0x80, 0, 1_760_000_004.0, True, None)  # clear on a flagged call: flag wrong
@@ -56,7 +56,7 @@ def test_every_column_comes_back(tmp_path):
         b"Decimal,Hex,Alpha Tag,Mode,Description,Tag,Category\n1002,3ea,EMS,De,EMS Disp,EMS,County\n"
     )
     systems.user(A, lambda s: s.import_rows(parsed.rows, parsed.fields, None))
-    # units (9.1): made-up IDs; 0 and the infrastructure's addresses aren't units
+    # units: made-up IDs; 0 and the infrastructure's addresses aren't units
     st.unit_heard(1000001, 1_760_000_006.5, group=1001, transmission=True)
     st.unit_heard(1000001, 1_760_000_007.25, aff_group=1002, site=(1, 4))
     st.unit_heard(1000003, 1_760_000_007.5)
@@ -64,7 +64,7 @@ def test_every_column_comes_back(tmp_path):
     st.unit_heard(0xFFFFFC, 1_760_000_007.5)
     systems.user(A, lambda s: s.set_watch(1000002, True))  # never heard: a row, never seen
     systems.user(A, lambda s: s.set_unit_alias(1000001, "Engine 5"))
-    # a sites import (DESIGN-M4c): site 1-4 heard and imported, 1-7 imported only with its NAC blank
+    # a sites import: site 1-4 heard and imported, 1-7 imported only with its NAC blank
     given = sites_import.parse(
         b"wacn,sysid,rfss,site,nac,name,county,control_channels_mhz,voice_channels_mhz,system_name\n"
         b"BEE00,2A1,1,4,1A5,North,Allegheny,858.4875;859.0125,851.0125;852.55,Test County\n"
@@ -125,7 +125,7 @@ def test_delete_stays_deleted_and_heard_again_starts_afresh(tmp_path):
     systems.user(A, lambda s: s.delete([1001]))
     st.heard(1001, 4.0, True, None, None)  # heard again after the delete: a new row
     systems.user(A, lambda s: s.delete_units([1000001]))
-    st.unit_heard(1000001, 5.0)  # likewise a unit (Table G row 5)
+    st.unit_heard(1000001, 5.0)  # likewise a unit
     store.flush()
     store.run_pending()
     store.shutdown()
@@ -183,7 +183,7 @@ def test_a_second_tsdr_only_reads(tmp_path):
 
 
 def test_changes_made_while_it_loads_are_refused(tmp_path):
-    # DESIGN-M4c 12.15b: nothing changes while the database loads; nothing is held for its end
+    # nothing changes while the database loads; nothing is held for its end
     store = _open(tmp_path)
     systems.confirm(A, 1.0).heard(1001, 2.0, True, False, None)
     store.flush()
@@ -193,9 +193,7 @@ def test_changes_made_while_it_loads_are_refused(tmp_path):
     store = p25store.P25Store(tmp_path, threaded=False)
     p25store.set_store(store)
     store.open()  # loading: nothing exists yet
-    assert (
-        systems.confirm(A, 3.0) is None
-    )  # a device run anyway: its table comes at the load's end (D6)
+    assert systems.confirm(A, 3.0) is None  # a device run anyway: its table comes at the load's end
     for op in (lambda s: s.set_follow(1001, False), lambda s: s.set_alias(1001, "late")):
         with pytest.raises(systems.DatabaseLoading):
             systems.user(A, op)
@@ -211,8 +209,8 @@ def test_changes_made_while_it_loads_are_refused(tmp_path):
 
 
 def test_the_load_reads_every_row_across_pages(tmp_path, monkeypatch):
-    """Keyset pages (R49-1) of 3 rows: every talkgroup, site and unit of two systems comes back, none twice; the units'
-    pages span both systems, and units whose system has no row (before and after them) are skipped."""
+    """Keyset pages of 3 rows: every talkgroup, site and unit of two systems comes back, none twice; the units' pages
+    span both systems, and units whose system has no row (before and after them) are skipped."""
     store = _open(tmp_path)
     b = (0xBEE00, 0x2A2)
     for key in (A, b):
@@ -247,8 +245,8 @@ def test_the_load_reads_every_row_across_pages(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("name", ["cfg%2Dname", "cfg#tag", "cfg?x=1"])
 def test_the_file_named_is_the_file_read_and_written(tmp_path, name):
-    """R63-1: a config directory whose name holds URI syntax: the store reads and writes its own file, not a sibling the
-    name decodes to, and makes no other file."""
+    """A config directory whose name holds URI syntax: the store reads and writes its own file, not a sibling the name
+    decodes to, and makes no other file."""
     sibling, mine = tmp_path / "cfg-name", tmp_path / name
     for d, alias in ((sibling, "Sibling"), (mine, "Mine")):
         d.mkdir()
@@ -273,8 +271,8 @@ def test_the_file_named_is_the_file_read_and_written(tmp_path, name):
     "commit_after", [("systems", 0), ("talkgroups", 1)], ids=["between-tables", "between-pages"]
 )
 def test_a_load_reads_one_committed_state(tmp_path, monkeypatch, commit_after):
-    """R63-2: a second tsdr (read-only) loading while the writer commits `none` gets one committed state, never the
-    systems row of one and talkgroup rows of the other (a follow choice neither had)."""
+    """A second tsdr (read-only) loading while the writer commits `none` gets one committed state, never the systems
+    row of one and talkgroup rows of the other (a follow choice neither had)."""
     store = _open(tmp_path)
     for g in (1001, 1002, 1003):
         systems.user(A, lambda s, g=g: s.set_follow(g, g == 1002))
@@ -318,8 +316,8 @@ def test_a_load_reads_one_committed_state(tmp_path, monkeypatch, commit_after):
 
 
 def test_a_change_committed_before_a_new_systems_first_flush_survives_a_kill(tmp_path):
-    """R58-1: the system's row goes to the file before any of its talkgroups' (I29), so a kill before the first flush
-    keeps what was committed."""
+    """The system's row goes to the file before any of its talkgroups', so a kill before the first flush keeps what was
+    committed."""
     store = _open(tmp_path)
     systems.confirm(A, 1.0)  # a new system: its row not written yet
     systems.user(A, lambda s: s.set_alias(1001, "Fire"))
@@ -341,15 +339,15 @@ def test_a_change_committed_before_a_new_systems_first_flush_survives_a_kill(tmp
         "UPDATE talkgroups SET calls = 'many'",
         "UPDATE sites SET cc_hz = 'x'",
         "UPDATE units SET transmissions = 'many'",
-        # numbers too long to use (R62-1: a time of 312+ digits overflows the float)
+        # numbers too long to use (a time of 312+ digits overflows the float)
         "UPDATE talkgroups SET keys = '132,7,' || printf('%.400c', '9')",
         "UPDATE talkgroups SET nacs = '340,' || printf('%.400c', '9')",
         "UPDATE systems SET nacs = '340,' || printf('%.400c', '9')",
     ],
 )
 def test_a_malformed_value_fails_the_load_and_leaves_the_file(tmp_path, damage):
-    """R58-2: values SQLite's own check passes but tsdr can't use (a flipped byte, a hand edit): the load fails (memory
-    only, the file untouched) instead of the store's thread dying with P25 left loading."""
+    """Values SQLite's own check passes but tsdr can't use (a flipped byte, a hand edit): the load fails (memory only,
+    the file untouched) instead of the store's thread dying with P25 left loading."""
     store = _open(tmp_path)
     st = systems.confirm(A, 1.0)
     st.heard(1001, 2.0, True, True, 0x1A5)
@@ -374,13 +372,13 @@ def test_a_malformed_value_fails_the_load_and_leaves_the_file(tmp_path, damage):
 
 
 def test_an_error_on_the_stores_thread_fails_the_store(tmp_path, monkeypatch):
-    """R58-2: an unexpected error in a commit fails the store (counted, warned) instead of ending its thread."""
+    """An unexpected error in a commit fails the store (counted, warned) instead of ending its thread."""
     systems.clear()
     store = p25store.P25Store(tmp_path)  # threaded, as the app makes it
     p25store.set_store(store)
     store.open()
     deadline = time.monotonic() + 5.0
-    # the registry's tables published (the store says "ready" a moment before: a change then is refused, 12.15b)
+    # the registry's tables published (the store says "ready" a moment before: a change then is refused)
     while not systems.ready() and time.monotonic() < deadline:
         time.sleep(0.01)
     assert store.state == "ready"
@@ -397,8 +395,8 @@ def test_an_error_on_the_stores_thread_fails_the_store(tmp_path, monkeypatch):
 
 
 def test_an_exit_during_the_load_counts_nothing_unsaved(tmp_path):
-    """12.15b: a change during the load was refused, so an exit then has nothing unsaved (R58-4's held count is
-    gone)."""
+    """A change during the load was refused, so an exit then has nothing unsaved (the count of changes held for the
+    load's end is gone)."""
     _open(tmp_path).shutdown()
     systems.clear()
     store = p25store.P25Store(tmp_path, threaded=False)
@@ -429,14 +427,14 @@ def test_radioreference_export_parsing():
     assert rows["1851"]["name"] == "Café" and rows["1851"]["mode"] == "Te"
     latin = rr_import.parse("DEC\tAlpha Tag\n1851\tCaf\xe9\n".encode("latin-1"))
     assert latin.fields == ("name",) and latin.rows[0]["name"] == "Café"
-    # a quoted newline stays one line (R58-6); a cell past csv's limit (a binary file) is refused, not raised (R58-2)
+    # a quoted newline stays one line; a cell past csv's limit (a binary file) is refused, not raised
     assert rr_import.parse(b'Decimal,Alpha Tag\n100,"Fire\nDisp"\n').rows[0]["name"] == "Fire Disp"
     with pytest.raises(rr_import.NotImportable):
         rr_import.parse(b'Decimal,Alpha Tag\n100,"' + b"x" * 200_000 + b'"\n')
 
 
 def test_a_row_keeps_what_a_flush_found_against_a_later_op(tmp_path):
-    """6.3: a flush's values are taken when it is queued; an op queued after it (a newer value) wins in the file."""
+    """A flush's values are taken when it is queued; an op queued after it (a newer value) wins in the file."""
     store = _open(tmp_path)
     st = systems.confirm(A, 1.0)
     st.heard(1001, 2.0, True, False, None)
@@ -455,7 +453,7 @@ def test_talkgroup_text_fields_parse():
     assert row.latest_key == (132, 7)
 
 
-# M4b2's schema (version 1), as its files are: the starting point of the migration (DESIGN-M4b 6.5)
+# Schema version 1, as its files are: the starting point of the migration
 _V1_SCHEMA = """
 CREATE TABLE systems (wacn INTEGER NOT NULL, sysid INTEGER NOT NULL, follow_default INTEGER NOT NULL,
     follow_new INTEGER NOT NULL, first_heard INTEGER NOT NULL, last_heard INTEGER NOT NULL, nacs TEXT NOT NULL,
@@ -484,7 +482,7 @@ def _rows(path) -> dict:
 
 
 def _v1_file(directory):
-    """A version 1 file (M4b2's): its system following newly heard talkgroups not, TG 1001 off and named."""
+    """A version 1 file: its system following newly heard talkgroups not, TG 1001 off and named."""
     path = directory / p25store.FILE
     db = sqlite3.connect(path, isolation_level=None)
     db.executescript(f"BEGIN;{_V1_SCHEMA}PRAGMA user_version=1;COMMIT;")
@@ -499,7 +497,7 @@ def _v1_file(directory):
 
 
 def test_a_version_1_file_is_migrated_after_a_backup(tmp_path):
-    # M4b3 (6.5): the priority and the units table, added in one transaction after a copy of the file as it was; the
+    # Version 2: the priority and the units table, added in one transaction after a copy of the file as it was; the
     # file's rows kept; the priority then saved like any choice.
     path = _v1_file(tmp_path)
     before = _rows(path)
@@ -515,7 +513,7 @@ def test_a_version_1_file_is_migrated_after_a_backup(tmp_path):
     assert state is not None and state.get(1001).alias == "Fire" and not state.follows(1001)
     assert not state.follow_new and state.priority is None
 
-    systems.user(A, lambda s: s.set_priority(1001))  # its follow turned on (Table C row 8)
+    systems.user(A, lambda s: s.set_priority(1001))  # its follow turned on
     store.run_pending()
     assert store.shutdown() == 0
     _open(tmp_path)
@@ -526,8 +524,8 @@ def test_a_version_1_file_is_migrated_after_a_backup(tmp_path):
 @pytest.mark.skipif(os.geteuid() == 0, reason="a read-only directory doesn't stop root")
 @pytest.mark.parametrize("lock_file", [False, True])
 def test_a_whole_file_in_a_read_only_directory_is_read(tmp_path, lock_file):
-    """R76-1: a clean exit leaves no `-shm`, which SQLite must create to read a WAL file; in a read-only directory the
-    file is read all the same (read-only, the user's choices in memory) and left as it is."""
+    """A clean exit leaves no `-shm`, which SQLite must create to read a WAL file; in a read-only directory the file
+    is read all the same (read-only, the user's choices in memory) and left as it is."""
     store = _open(tmp_path)
     st = systems.confirm(A, 1.0)
     st.heard(1001, 2.0, True, True, 0x1A5)
@@ -555,8 +553,8 @@ def test_a_whole_file_in_a_read_only_directory_is_read(tmp_path, lock_file):
 
 
 def test_a_file_read_whole_stays_in_memory_when_it_cant_be_written(tmp_path, monkeypatch):
-    # R75-1: the migration's backup failing (a full disk) discarded the tables read, so every choice and name was lost
-    # for the session; the file is read whole: it stays in memory, read-only, the file as it was.
+    # the migration's backup failing (a full disk) discarded the tables read, so every choice and name was lost for
+    # the session; the file is read whole: it stays in memory, read-only, the file as it was.
     path = _v1_file(tmp_path)
     before = path.read_bytes()
 
@@ -592,8 +590,8 @@ def _locked_after_the_read(monkeypatch, path, holders):
 def test_a_lock_at_the_migrations_backup_is_waited_on_for_the_busy_timeout(
     tmp_path, monkeypatch, released
 ):
-    # R77-1: SQLite's backup API retries a lock without limit, so another program holding the file's lock kept a file
-    # read whole from being published (P25 followed nothing). The backup waits BUSY_TIMEOUT_S, then the file is used
+    # SQLite's backup API retries a lock without limit, so another program holding the file's lock kept a file read
+    # whole from being published (P25 followed nothing). The backup waits BUSY_TIMEOUT_S, then the file is used
     # read-only with its tables; a lock released sooner lets the migration go on.
     path = _v1_file(tmp_path)
     before = path.read_bytes()
@@ -626,8 +624,8 @@ def test_a_lock_at_the_migrations_backup_is_waited_on_for_the_busy_timeout(
 
 
 def test_an_exit_during_the_backups_wait_ends_it(tmp_path, monkeypatch):
-    # R77-1: an exit while the backup waited for another program's lock outlived the exit's wait: a partial copy left
-    # as the backup, the writer's lock held to the end of the process.
+    # an exit while the backup waited for another program's lock outlived the exit's wait: a partial copy left as the
+    # backup, the writer's lock held to the end of the process.
     path = _v1_file(tmp_path)
     before = path.read_bytes()
     holders: list[sqlite3.Connection] = []
@@ -664,8 +662,8 @@ def test_an_exit_during_the_backups_wait_ends_it(tmp_path, monkeypatch):
 
 
 def test_the_priority_talkgroups_row_is_saved_with_the_priority(tmp_path):
-    # Grid G75-1: a talkgroup heard (its row in memory, not yet flushed) made the priority: the file held the priority
-    # and not the row, so after a kill the priority talkgroup followed the setting for newly heard ones: off.
+    # a talkgroup heard (its row in memory, not yet flushed) made the priority: the file held the priority and not the
+    # row, so after a kill the priority talkgroup followed the setting for newly heard ones: off.
     store = _open(tmp_path)
     st = systems.confirm(A, 1_760_000_000.0)
     st.heard(1001, 1_760_000_001.0, True, False, 0x1A5)
@@ -683,8 +681,8 @@ _SITES_HEADER = b"wacn,sysid,rfss,site,nac,name,county,control_channels_mhz,voic
 
 
 def test_a_sites_csv_is_read_or_refused_whole():
-    # DESIGN-M4c section 4: the header tells it from a talkgroup export; blank NAC, name, county and voice channels
-    # taken (the real PA-STARNet page has them); a bad row refuses the whole file, naming its line
+    # the header tells it from a talkgroup export; blank NAC, name, county and voice channels taken (the real
+    # PA-STARNet page has them); a bad row refuses the whole file, naming its line
     text = (
         _SITES_HEADER
         + b",bands,system_name\n"
@@ -718,7 +716,7 @@ def test_a_sites_csv_is_read_or_refused_whole():
     ]:
         with pytest.raises(sites_import.NotImportable, match=why):
             sites_import.parse(_SITES_HEADER + b"\nBEE00,942,1,1,942,a,b,154.2575,\n" + row + b"\n")
-    # a sites CSV short of a column (its own columns there) is refused naming it (R91-4)
+    # a sites CSV short of a column (its own columns there) is refused naming it
     short = _SITES_HEADER.replace(b",county", b"") + b"\nBEE00,942,1,1,942,a,154.2575,\n"
     assert sites_import.is_sites(short)
     with pytest.raises(sites_import.NotImportable, match="no county column"):
@@ -731,9 +729,9 @@ def test_a_sites_csv_is_read_or_refused_whole():
 
 
 def test_a_reimport_replaces_the_imported_fields_and_keeps_the_heard(tmp_path):
-    # Table H: hearing never writes an imported field, an import never a heard one (S1); a re-import leaves none of
-    # the system's old imported fields (S2): a site it lacks loses them, and its row when nothing heard remains; an
-    # imported NAC names the system before any is heard (S4); all of it saved
+    # hearing never writes an imported field, an import never a heard one; a re-import leaves none of the system's
+    # old imported fields: a site it lacks loses them, and its row when nothing heard remains; an imported NAC
+    # names the system before any is heard; all of it saved
     store = _open(tmp_path)
     st = systems.confirm(A, 1_760_000_000.0)
 
@@ -748,12 +746,12 @@ def test_a_reimport_replaces_the_imported_fields_and_keeps_the_heard(tmp_path):
         0,
         0,
     )
-    # one import, one transaction (the plan's envelope; R91-1): a kill can't leave part of it in the file
+    # one import, one transaction: a kill can't leave part of it in the file
     assert [[w.kind for w in item.writes] for item in store._pending] == [["site_import"]]
     assert st.uses_nac(0x1A6) and not st.uses_nac(0x1A7) and st.name == "Sys"
     st.heard_site(
         0x2A1, 1, 2, 859_012_500, True, 1_760_000_001.0
-    )  # imported only: the heard fields set (Table H)
+    )  # imported only: the heard fields set
     st.heard_site(0x2A1, 1, 3, 860_000_000, False, 1_760_000_002.0)
     two = st.sites[(0x2A1, 1, 2)]
     assert two.heard and two.adjacent and two.first_heard == 1_760_000_001.0 and two.name == "Two"
@@ -779,8 +777,8 @@ def test_a_reimport_replaces_the_imported_fields_and_keeps_the_heard(tmp_path):
 
 
 def test_a_version_2_file_is_migrated_after_a_backup(tmp_path):
-    # M4c (DESIGN-M4c section 2): the sites' imported columns and the systems' name added in one transaction after a
-    # copy of the file as it was; its rows kept, a heard site's imported fields empty
+    # Version 3: the sites' imported columns and the systems' name added in one transaction after a copy of the file
+    # as it was; its rows kept, a heard site's imported fields empty
     path = tmp_path / p25store.FILE
     db = sqlite3.connect(path, isolation_level=None)
     db.executescript(
@@ -809,8 +807,9 @@ def test_a_version_2_file_is_migrated_after_a_backup(tmp_path):
 
 
 def test_deleting_a_system_removes_all_of_it_in_one_transaction(tmp_path):
-    # DESIGN-M4c section 8, S3: its sites, talkgroups, units, priority and row go, from memory at once and from the file
-    # in one transaction (children first: I29); another system stays; heard again it starts afresh with the defaults
+    # its sites, talkgroups, units, priority and row go, from memory at once and from the file in one transaction
+    # (children first: no child row without its system's); another system stays; heard again it starts afresh with the
+    # defaults
     store = _open(tmp_path)
     other = (0xBEE01, 0x2A1)
     for key in (A, other):
@@ -823,7 +822,7 @@ def test_deleting_a_system_removes_all_of_it_in_one_transaction(tmp_path):
     store.flush()
     store.run_pending()
     # a table another thread holds across the deletion (the decoder's mid-message, a flush's list of tables): nothing
-    # of it written after the deletion (S3, I29)
+    # of it written after the deletion
     held = systems.get(*A)
     assert systems.delete_system(A) == (1, 1, 1)
     assert held is not None
@@ -831,7 +830,7 @@ def test_deleting_a_system_removes_all_of_it_in_one_transaction(tmp_path):
     held.unit_heard(1000002, 1_760_000_004.0, group=1002)
     held.flush()
     assert systems.get(*A) is None and systems.get(*other) is not None
-    # a change aimed at the system heard takes it for none until it is confirmed again (Table J)
+    # a change aimed at the system heard takes it for none until it is confirmed again
     assert systems.deleted(A) and not systems.deleted(other)
     assert [[w.kind for w in item.writes] for item in store._pending] == [["system_delete"]]
     store.run_pending()
@@ -847,7 +846,7 @@ def test_deleting_a_system_removes_all_of_it_in_one_transaction(tmp_path):
 
 
 def test_a_deleted_site_returns_as_heard(tmp_path):
-    # Table H row 5: Del of a site removes its row, heard or imported; heard again it returns as heard only
+    # Del of a site removes its row, heard or imported; heard again it returns as heard only
     store = _open(tmp_path)
     st = systems.confirm(A, 1_760_000_000.0)
     given = sites_import.parse(_SITES_HEADER + b"\nBEE00,2A1,1,4,1A5,North,,858.4875,\n")[A]
@@ -864,9 +863,9 @@ def test_a_deleted_site_returns_as_heard(tmp_path):
     assert site.heard and not site.imported
 
 
-def test_a_deleted_system_is_made_again_only_by_d6_or_an_import(tmp_path):
-    # Table J, S3 (R97-1): after a deletion an ordinary change is refused where it is applied; an import naming the
-    # system makes it again (`makes`); D6's confirmation too. While the store loads, a deletion is refused (12.15b)
+def test_a_deleted_system_is_made_again_only_by_its_confirmation_or_an_import(tmp_path):
+    # after a deletion an ordinary change is refused where it is applied; an import naming the system makes it
+    # again (`makes`); the system's confirmation too. While the store loads, a deletion is refused
     store = _open(tmp_path)
     st = systems.confirm(A, 1_760_000_000.0)
     st.heard(1001, 1_760_000_001.0, True, False, 0x1A5)
@@ -883,7 +882,7 @@ def test_a_deleted_system_is_made_again_only_by_d6_or_an_import(tmp_path):
     systems.delete_system(A)
     assert systems.confirm(A, 1_760_000_002.0) is not None and not systems.deleted(
         A
-    )  # D6 makes it again
+    )  # its confirmation makes it again
     store.run_pending()
     assert store.shutdown() == 0
     systems.clear()

@@ -127,9 +127,9 @@ def engine():
 
 
 def test_a_new_span_keeps_the_dial_where_it_is_in_a_panned_view(engine):
-    # Q148, the owner's view: free tuning, the dial at 858.4875 MHz in a 12 MS/s capture at 856 MHz, a pan left from
-    # earlier. Each zoom narrowed about the pan; the 7th lost the dial. Every span change goes through the engine: a
-    # zoom key, the mouse, `config --span` (the owner: a typed span is a zoom too).
+    # The owner's view: free tuning, the dial at 858.4875 MHz in a 12 MS/s capture at 856 MHz, a pan left from earlier.
+    # Each zoom narrowed about the pan; the 7th lost the dial. Every span change goes through the engine: a zoom key,
+    # the mouse, `config --span` (the owner: a typed span is a zoom too).
     engine.add_device(
         "radio",
         "mock",
@@ -156,7 +156,7 @@ def test_a_new_span_keeps_the_dial_where_it_is_in_a_panned_view(engine):
         assert where() == pytest.approx(on_screen)
     engine.update_device_config("radio", spectrum_span=200e3)
     assert where() == pytest.approx(on_screen)
-    # a dial move and a span in one change: the new dial keeps its place, as if tuned first (R111-1)
+    # a dial move and a span in one change: the new dial keeps its place, as if tuned first
     center, span = resolve_view(context.config, caps)
     new_dial = center - 0.3 * span
     engine.update_device_config("radio", tuned_frequency=new_dial, spectrum_span=100e3)
@@ -172,7 +172,7 @@ def test_a_new_span_keeps_the_dial_where_it_is_in_a_panned_view(engine):
     engine.update_device_config("radio", sample_rate=4e6)
     assert context.config.spectrum_center is None
     # A view as wide as the band is the full band: an earlier version's save with such a span and a pan, then a zoom,
-    # stays on the dial (R111-2).
+    # stays on the dial.
     engine.add_device(
         "older",
         "mock",

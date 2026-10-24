@@ -83,14 +83,14 @@ class Demodulator(ABC):
     # The device it runs on, set by its stage: a decoder's own outputs may name it (the P25 activity log's radio)
     radio: str = ""
     # Whether that device's LO shows in its capture (`DeviceCapabilities.zero_if`), set by its stage: a decoder that
-    # places a capture keeps the LO off channels there (P25: DESIGN-M4c section 5)
+    # places a capture keeps the LO off channels there (P25)
     zero_if: bool = False
     # and its rates (`DeviceCapabilities.sample_rates`: a list, or None) and `DeviceConfig.max_sample_rate`, set by its
-    # stage too: what such a decoder suggests matches what its command would do (P25: R88-5)
+    # stage too: what such a decoder suggests matches what its command would do (P25: the panel's `p25 fit` advice)
     device_rates: tuple[float, ...] | None = None
     max_sample_rate: float | None = None
     # and whether the device's capture can move (a controllable tuner without a server's spectrum), set by its stage:
-    # P25's systems view says what a site would hold only where choosing it can move the capture (DESIGN-M4c 12.16c)
+    # P25's systems view says what a site would hold only where choosing it can move the capture
     capture_movable: bool = True
     SIDEBAND: ClassVar[Literal["upper", "lower"] | None] = None
     FIXED_CHANNEL_BANDWIDTH: ClassVar[float | None] = None

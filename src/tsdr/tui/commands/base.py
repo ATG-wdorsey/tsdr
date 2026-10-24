@@ -93,7 +93,7 @@ class Command(ABC):
         except CommandExit as e:
             # Called with no args and argparse complained: show the full help
             # instead of the one-line usage error (readable + discoverable).
-            # argparse's texts are plain and echo what was typed (Q158)
+            # argparse's texts are plain and echo what was typed
             if not argv and e.status == 2:
                 return safe(parser.format_help().strip())
             return safe(e.message)
@@ -103,7 +103,7 @@ class Command(ABC):
             return error(safe(str(e)))
         except ValueError as e:
             return error(safe(str(e)))
-        except OSError as e:  # a file or device the command needed (Q166: it ended the app)
+        except OSError as e:  # a file or device the command needed (uncaught, it would end the app)
             logger.warning(
                 "command_os_error command=%s error=%r", self._registered_name, e, exc_info=True
             )

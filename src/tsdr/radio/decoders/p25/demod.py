@@ -64,8 +64,8 @@ _CHANNEL_SYMBOLS = 8  # the channel filters' length (the same for both, so the s
 _TIMING_GAIN_FAST = 0.05
 _TIMING_GAIN_SLOW = 0.004
 # About 1.5 LDU periods: the next transmission, perhaps from another transmitter with unrelated
-# timing, finds the fast gain once the last one's frames have stopped (local QA round 2: a 1 s hold lost
-# an HDU and 1-2 LDUs of a call 0.1-0.9 s after another).
+# timing, finds the fast gain once the last one's frames have stopped (a 1 s hold lost an HDU and 1-2
+# LDUs of a call 0.1-0.9 s after another).
 _SLOW_HOLD_SYMBOLS = 1300.0
 # The frequency offset's average: this share of each new step (about 0.1 s), after a plain mean
 # over the first 1 / _FREQ_WEIGHT steps (a quick start).
@@ -96,14 +96,14 @@ OFFSET_AMBIGUITY_HZ = SYMBOL_RATE / 4
 # one's: white noise alone gives 3/5, a P25 signal near 0.9 (about 0.77 at 0 dB C/N).
 _CARRIER_RATIO = 0.7
 # The powers it compares are those of the latest _CARRIER_WINDOW_S of input at least (the latest chunk
-# when chunks are longer): small chunks of noise don't read as a carrier now and then (review 26), and a
-# strong signal's end shows within that time (review 27: an average decaying with the signal held the
-# carrier 150-250 ms after a strong one).
+# when chunks are longer): small chunks of noise don't read as a carrier now and then, and a strong
+# signal's end shows within that time (an average decaying with the signal held the carrier 150-250 ms
+# after a strong one).
 _CARRIER_WINDOW_S = 0.02
 # The signal's mean frequency in the narrow path (the phase of its lag-1 autocorrelation, averaged over
 # about this long, a plain mean until then; started over at each coarse step): unlike the fourth-power
 # tracking it has no ambiguity, so it tells a signal near the channel center from one a whole turn per
-# symbol (4800 Hz) away, which decodes a block now and then (reviews 28, 29). Measured:
+# symbol (4800 Hz) away, which decodes a block now and then. Measured:
 # within 600 Hz of the center it reads within 550 Hz, also beside
 # strong neighbors; 4.2-5.1 kHz away, 1450-2850 Hz at 12-30 dB C/N (below that no block decodes there).
 _CENTER_TC_S = 0.1
@@ -114,13 +114,13 @@ _CENTER_TC_S = 0.1
 # _BUMP_DB down (a P25 signal 4.1-5.3 kHz; a receiver's spur 1.5 kHz, the smoothing), standing _BUMP_DB above the
 # lowest point on one side out to _BUMP_FIELD_HZ and _BUMP_DIP_DB above the one on the other. A neighbor 12.5 kHz
 # away only slopes up toward its side, but a 50 dB one's skirt fills the valley beside a transmission to within 4-5 dB
-# of its top (review 35), so that side is held to less, and the bump ends at the valley rather than climbing the skirt.
+# of its top, so that side is held to less, and the bump ends at the valley rather than climbing the skirt.
 # The usual coarse
 # acquisition ahead of timing, a band-edge frequency-locked loop (harris), compares the powers at the band's two
 # edges, which a neighbor's skirt tips; this takes the whole band's shape instead. The mean power of the
 # _SPECTRUM_SIZE-point Hann-windowed segments of the latest _SPECTRUM_S (none before that much: a plain window, so a
 # transmission's bump is gone that soon after it ends), smoothed over _BUMP_SMOOTH_HZ; bumps peaking within
-# _BUMP_SPAN_HZ of the dial, the field out to _BUMP_FIELD_HZ from it, whatever the shift (review 36: after a
+# _BUMP_SPAN_HZ of the dial, the field out to _BUMP_FIELD_HZ from it, whatever the shift (after a
 # transmitter at -2400 Hz a reply at +2400 was 4.8 kHz from the shift, outside a view centered there, and lost whole);
 # a neighbor 12.5 kHz from a signal within +-3 kHz of the dial stays 9.5 kHz or more from it. Started over at each
 # coarse step.
@@ -135,18 +135,17 @@ _BUMP_MIN_HZ = 3000.0
 # The fourth-power estimate measures the offset only modulo OFFSET_AMBIGUITY_HZ: +900 Hz reads as -300.
 # Read a whole OFFSET_AMBIGUITY_HZ off, every symbol turns by one level (a quarter turn). The reading is
 # the estimate kept continuous from step to step (a branch: whole OFFSET_AMBIGUITY_HZ added), so an
-# offset near +-600 Hz doesn't jump between its two readings on noise (review 29's lead 4), and the
-# frame syncs pick the branch: the decisions are also made on the other three quarter turns, and a sync
-# found there, and not on the current one, moves the reading to it and corrects that frame's symbols
-# still in hand (reviews 31-33: a new transmitter read on the wrong branch was lost whole; review 34: one
-# two branches away, -900 Hz after +900). A half turn is two branches up or down: the one nearer the mean
-# frequency (`center_hz`; the two lie 4800 Hz apart). A sync found so moves the reading only once the NID
-# after it decodes on that branch too (review 34: a TSBK whose coded bits matched a sync a branch away
-# was lost, the move turning its symbols). Unlike the mean frequency, a sync doesn't depend on the data
-# (a clear call's header, mostly zeros, is nearly a tone: it pulled the mean 400 Hz) or on a carrier
-# reading (a neighbor hides it), and it comes with each frame. Nothing moves ahead of the filters, so a
-# neighbor can't be brought closer (review 30's half steps did); the decoder moves the coarse shift a
-# whole step when decodes read a branch away.
+# offset near +-600 Hz doesn't jump between its two readings on noise, and the frame syncs pick the
+# branch: the decisions are also made on the other three quarter turns, and a sync found there, and not
+# on the current one, moves the reading to it and corrects that frame's symbols still in hand (a new
+# transmitter read on the wrong branch was lost whole, and one two branches away, -900 Hz after +900). A
+# half turn is two branches up or down: the one nearer the mean frequency (`center_hz`; the two lie
+# 4800 Hz apart). A sync found so moves the reading only once the NID after it decodes on that branch too
+# (a TSBK whose coded bits matched a sync a branch away was lost, the move turning its symbols). Unlike
+# the mean frequency, a sync doesn't depend on the data (a clear call's header, mostly zeros, is nearly a
+# tone: it pulled the mean 400 Hz) or on a carrier reading (a neighbor hides it), and it comes with each
+# frame. Nothing moves ahead of the filters, so a neighbor can't be brought closer (half steps once did);
+# the decoder moves the coarse shift a whole step when decodes read a branch away.
 _READING_MAX = 2.5  # past this many OFFSET_AMBIGUITY_HZ the reading starts over from the estimate
 # Each path's mean squared symbol error (equalized, averaged over _SPREAD_SYMBOLS); the output moves
 # to the other path once its error is below this share of the one in use.
@@ -315,7 +314,7 @@ def _symbols(
         # Gardner: Re{(y[k] - y[k-1]) conj(y[k-1/2])}; positive = sampling late.
         err = (y_re - q_re) * m_re + (y_im - q_im) * m_im
         # Fourth power of the whole step: every symbol lands on -1 plus four times the offset. From the
-        # narrow path whichever is in use: it keeps out more of a neighbor (review 27: a CQPSK signal 7.5
+        # narrow path whichever is in use: it keeps out more of a neighbor (a CQPSK signal 7.5
         # kHz away agreed through the wide one), and its ISI moves opposite steps oppositely, so the
         # offset stays unbiased.
         d_re = sy[0, 0] * sy[0, 4] + sy[0, 1] * sy[0, 5]

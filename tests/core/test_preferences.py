@@ -94,7 +94,7 @@ def test_lo_offset_round_trips():
 
 
 def test_max_sample_rate_round_trips():
-    # DESIGN-M4c 5.1: the highest rate `p25 fit` may set, per device, kept across sessions
+    # the highest rate `p25 fit` may set, per device, kept across sessions
     config = _build_device_config(PersistedDevice(id="d", type="mock", max_sample_rate=16e6))
     assert config is not None and config.max_sample_rate == 16e6
 
@@ -146,9 +146,9 @@ def test_the_squelch_kept_while_demodulation_is_off_survives_a_restart() -> None
 def test_the_mode_kept_while_demodulation_is_off_survives_a_restart(
     old: str, new: str, expected: float
 ) -> None:
-    """Q155 (review 59, R59-1): NFM, P25, `D o`, quit, restart, `d w` started WFM at 12.5 kHz:
-    only the squelch was saved with demodulation off, so the first mode after the restart was
-    taken for a restore and kept the width."""
+    """NFM, P25, `D o`, quit, restart, `d w` started WFM at 12.5 kHz: only the squelch was saved
+    with demodulation off, so the first mode after the restart was taken for a restore and kept
+    the width."""
     engine = SDREngine()
     engine.add_device("m", "mock", MockParams(), DeviceConfig())
     engine.set_audio_demod("m", DemodSpec(mode="NFM"))

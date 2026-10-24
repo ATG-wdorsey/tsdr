@@ -37,7 +37,7 @@ _HEX = re.compile(r"#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})")
 
 def normalize_color(value: str) -> str:
     """A memory's color as `#rrggbb` (the form its readers parse), from `#rrggbb`, `rrggbb`, `#rgb` or `rgb`; else
-    ValueError (Q165: a bad one saved ended the app at its next draw)."""
+    ValueError (a bad one saved would end the app at its next draw)."""
     m = _HEX.fullmatch(value.strip())
     if m is None:
         raise ValueError(f"not a color: {value!r} (use hex, e.g. #ff0000)")
@@ -161,7 +161,7 @@ class MemoryStore:
             color = entry.get("color")
             if color is not None:
                 try:
-                    if not isinstance(color, str):  # a hand-edited `color = 123` (R67-2)
+                    if not isinstance(color, str):  # a hand-edited `color = 123`
                         raise ValueError(color)
                     normalize_color(color)
                 except ValueError:
@@ -174,8 +174,7 @@ class MemoryStore:
                 logger.warning("memory_entry_invalid error=%r", e)
                 dropped += 1
                 continue
-            # an unknown mode stays (a recall skips a mode it doesn't know), told and copied (R71-2); unknown
-            # sub-settings go (round 69)
+            # an unknown mode stays (a recall skips a mode it doesn't know), told and copied; unknown sub-settings go
             if not saved_values.mode_known(memory.audio_spec.mode):
                 unknown.append(
                     f"{memory.name}: mode {memory.audio_spec.mode!r} (recalled without it)"
@@ -188,7 +187,7 @@ class MemoryStore:
         if unknown:
             logger.warning("memory_settings_unknown left=%r", unknown)
             storage.keep_copy(MEMORIES_FILE, f"not known to this version: {'; '.join(unknown)}")
-        if dropped:  # left out: the file as it was is kept before a save writes the rest (Q170)
+        if dropped:  # left out: the file as it was is kept before a save writes the rest
             storage.keep_copy(
                 MEMORIES_FILE,
                 f"{dropped} memory entr{'y' if dropped == 1 else 'ies'} couldn't be read",

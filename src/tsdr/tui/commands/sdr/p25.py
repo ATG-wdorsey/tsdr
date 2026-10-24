@@ -51,8 +51,8 @@ def decoding(
     tuple[int, int, int] | None,
     tuple[int, frozenset[int], frozenset[int]] | None,
 ]:
-    """What the decoder decodes now, as choosing a site and the systems view's "would hold" both read it (R102-1): (its
-    system, its site's key (system ID, RFSS, site), `site_channels()`)."""
+    """What the decoder decodes now, as choosing a site and the systems view's "would hold" both read it: (its system,
+    its site's key (system ID, RFSS, site), `site_channels()`)."""
     sysid, rfss, number = decoder._site_sysid, decoder._rfss, decoder._site
     site = (
         (sysid, rfss, number)
@@ -64,16 +64,15 @@ def decoding(
 
 _NO_SYSTEM = "tune to a P25 control channel first (its broadcasts name the system)"
 _LOADING = "P25 database loading: try again when it's loaded"
-_IMPORT_CHUNK = 1_000  # rows per op (R48-7)
+_IMPORT_CHUNK = 1_000  # rows per op
 
 
 def _system(device_id: str) -> tuple[int, int]:
-    """The system the device's P25 decoder has confirmed, or raise SDRException (Table C row 13; one deleted since:
-    Table J)."""
+    """The system the device's P25 decoder has confirmed, or raise SDRException (none yet, or one deleted since)."""
     system = _decoder(device_id)._system()
     if (
         not systems.ready()
-    ):  # the loading answer first: the paused decoder hasn't named a system yet (R99-2)
+    ):  # the loading answer first: the paused decoder hasn't named a system yet
         raise SDRException(_LOADING)
     if system is None:
         raise SDRException(f"No P25 system: {_NO_SYSTEM}")
@@ -92,8 +91,8 @@ def _change(
     done: str,
     result: Callable[[object], str] | None = None,
 ) -> str:
-    """A user's change to `system` (DESIGN-M4b 6.3): applied, or refused while the database loads (DESIGN-M4c 12.15b);
-    the reply (`done`, or `result` of what the op returned) says when the change won't be saved (read-only, failed)."""
+    """A user's change to `system`: applied, or refused while the database loads; the reply (`done`, or `result` of what
+    the op returned) says when the change won't be saved (read-only, failed)."""
     try:
         out = systems.user(system, op)
     except systems.DatabaseLoading:
@@ -104,15 +103,14 @@ def _change(
 
 
 def _notice() -> str:
-    """Once: why the user's changes aren't saved (the store's text escaped: it may hold a path or an OS error,
-    R58-3)."""
+    """Once: why the user's changes aren't saved (the store's text escaped: it may hold a path or an OS error)."""
     store = p25store.get()
     notice = store.notice() if store is not None else None
     return f" ({escape(notice)})" if notice else ""
 
 
 def _groups(groups: list[int]) -> list[int]:
-    """Talkgroup numbers as given, or raise SDRException for one outside 1-65,535 (3.3; R58-7)."""
+    """Talkgroup numbers as given, or raise SDRException for one outside 1-65,535."""
     bad = [g for g in groups if not 1 <= g <= 65_535]
     if bad:
         raise SDRException(f"Not a talkgroup: {', '.join(map(str, bad))} (1 to 65535)")
@@ -120,8 +118,8 @@ def _groups(groups: list[int]) -> list[int]:
 
 
 def _units(texts: list[str]) -> list[int]:
-    """Unit IDs as given (decimal, or hex with 0x), or raise SDRException; the text isn't echoed (it may be a unit ID:
-    9.3)."""
+    """Unit IDs as given (decimal, or hex with 0x), or raise SDRException; the text isn't echoed (it may be a unit
+    ID)."""
     out = []
     for t in texts:
         try:
@@ -174,7 +172,7 @@ def _unit_list(system: tuple[int, int]) -> str:
 
 
 def _activity(file: str | None) -> str:
-    """`p25 log <file>|off` (9.4, Table F): the console's, set once per session; the path checked here."""
+    """`p25 log <file>|off`: the console's, set once per session; the path checked here."""
     log = activity_log.get()
     if file is None:
         return escape(log.describe())
@@ -198,10 +196,10 @@ def _parse_system(text: str) -> tuple[int, int]:
 
 
 def _import(device_id: str, path: str, system_text: str | None, follow: str | None) -> str:
-    """`p25 import <file>`: a sites CSV (DESIGN-M4c section 4) or a RadioReference talkgroup export, told apart by the
-    header. A talkgroup export goes into the system (DESIGN-M4b 7.1): its target captured before the file is read,
-    chunks of 1,000 rows, each one op; an import never deletes."""
-    heard = _decoder(device_id)._system()  # P25 mode must be on (R49-5)
+    """`p25 import <file>`: a sites CSV or a RadioReference talkgroup export, told apart by the header. A talkgroup
+    export goes into the system: its target captured before the file is read, chunks of 1,000 rows, each one op; an
+    import never deletes."""
+    heard = _decoder(device_id)._system()  # P25 mode must be on
     try:
         raw = Path(path).expanduser().read_bytes()
     except OSError as e:
@@ -227,7 +225,7 @@ def _import(device_id: str, path: str, system_text: str | None, follow: str | No
     for i in range(0, len(parsed.rows), _IMPORT_CHUNK):
         chunk = parsed.rows[i : i + _IMPORT_CHUNK]
         try:
-            # an import naming its system with --system may make it again after a deletion (Table J)
+            # an import naming its system with --system may make it again after a deletion
             counts = systems.user(
                 system,
                 partial(SystemState.import_rows, rows=chunk, fields=parsed.fields, follow=on),
@@ -259,8 +257,7 @@ def _import(device_id: str, path: str, system_text: str | None, follow: str | No
 
 
 def _import_sites(path: str, raw: bytes, system_text: str | None, follow: str | None) -> str:
-    """A sites CSV (DESIGN-M4c sections 3-4): each system's sites replaced (S2), one op per system; nothing imported
-    when a row is refused."""
+    """A sites CSV: each system's sites replaced, one op per system; nothing imported when a row is refused."""
     if system_text is not None or follow is not None:
         raise SDRException("A sites CSV names its own systems: no --system or --follow")
     try:
@@ -293,7 +290,7 @@ def _db() -> str:
     store = p25store.get()
     if store is None:
         return "P25 database: not used (memory only: --no-p25-db, TSDR_REDACT_UNIT_IDS=1, or a test harness)"
-    # the path and the reason escaped: either may hold brackets (R58-3)
+    # the path and the reason escaped: either may hold brackets
     lines = [
         f"P25 database: {escape(str(store.path))}",
         f"  state: {store.state.replace('_', '-')}",
@@ -344,8 +341,8 @@ def _rate(rate: float) -> str:
 
 
 def _rates(need: float, rate: float) -> tuple[str, str]:
-    """A need and the capture's rate in MS/s, two decimals when one would print both alike (R57-2: "needs 2.6, the
-    capture is 2.6")."""
+    """A need and the capture's rate in MS/s, two decimals when one would print both alike (with one decimal: "needs
+    2.6, the capture is 2.6")."""
     needs, capture = rate_text(need), _rate(rate)
     if needs == capture:
         needs, capture = f"{math.ceil(round(need / 1e4, 6)) / 100:.2f}", f"{rate / 1e6:.2f}"
@@ -353,7 +350,7 @@ def _rates(need: float, rate: float) -> tuple[str, str]:
 
 
 def _placed_text(placed: placement.Placed, need: float, rate: float, why: str | None) -> str:
-    """Section 5's reply: the center, how many of the band's channels are held, those outside by frequency and why."""
+    """Placement's reply: the center, how many of the band's channels are held, those outside by frequency and why."""
     total = len(placed.held) + len(placed.outside)
     text = f"{_mhz(placed.center)} MHz, " + (
         (f"all {total} channels held" if total != 1 else "its one channel held")
@@ -370,9 +367,8 @@ def _placed_text(placed: placement.Placed, need: float, rate: float, why: str | 
 
 
 def center_on_site(device_id: str) -> str:
-    """`c` while P25 runs (the owner, 2026-10-20; DESIGN-M4c section 5): the capture's center for the site at its rate
-    as it is (the rate is the user's: only `p25 fit` raises it), the control channel held. The status line's text, or
-    raise SDRException."""
+    """`c` while P25 runs (the owner, 2026-10-20): the capture's center for the site at its rate as it is (the rate is
+    the user's: only `p25 fit` raises it), the control channel held. The status line's text, or raise SDRException."""
     rate = _movable(device_id)  # a capture that can't move is refused first
     dial, channels, avoid = _site(device_id)
     engine = get_engine()
@@ -391,8 +387,8 @@ def center_on_site(device_id: str) -> str:
 
 
 def _remedy(advice: placement.Advice) -> str:
-    """R88-5: `p25 fit` named only when the rate it would set holds more of the site's channels; else what keeps it
-    from raising the rate."""
+    """`p25 fit` named only when the rate it would set holds more of the site's channels; else what keeps it from
+    raising the rate."""
     if advice.more:
         return "p25 fit"
     if advice.short == "no max_sample_rate":
@@ -401,8 +397,8 @@ def _remedy(advice: placement.Advice) -> str:
 
 
 def _fit(device_id: str) -> str:
-    """`p25 fit` (DESIGN-M4c section 5.1): the rate raised to the need's (never lowered; a listed rate, or a whole
-    MS/s up to `max_sample_rate`), then the center at it (section 5), the dial staying on the control channel."""
+    """`p25 fit`: the rate raised to the need's (never lowered; a listed rate, or a whole MS/s up to `max_sample_rate`),
+    then the center at it, the dial staying on the control channel."""
     rate = _movable(device_id)
     dial, channels, avoid = _site(device_id)
     engine = get_engine()
@@ -434,15 +430,15 @@ _key_text = key_text
 
 
 def _shown(state: SystemState) -> str:
-    """A system as the user knows it (DESIGN-M4c 12.11, the panel's `shown`). Plain text: escaped where a reply is
-    markup (an error's text is escaped where it is shown)."""
+    """A system as the user knows it (the panel's `shown`). Plain text: escaped where a reply is markup (an error's text
+    is escaped where it is shown)."""
     return shown(state.key, state.name)
 
 
 def _find_system(text: str) -> SystemState:
     """A system as `BEE00-152` (WACN-SYSID in hex), its name (case ignored), or its name's unique beginning, among those
-    known (DESIGN-M4c section 6, 12.13c); or raise SDRException (while the store loads nothing is known yet). The
-    callers have checked that P25 is on the device (12.15a)."""
+    known; or raise SDRException (while the store loads nothing is known yet). The callers have checked that P25 is on
+    the device."""
     if not systems.ready():
         raise SDRException(_LOADING)
     if _KEY_FORM.fullmatch(text):
@@ -453,7 +449,7 @@ def _find_system(text: str) -> SystemState:
         return state
     want = text.lower()
     named = [(s, s.name.lower()) for s in systems.known() if s.name]
-    # an exact name wins over a longer one it begins (12.13c)
+    # an exact name wins over a longer one it begins
     hits = [s for s, name in named if name == want]
     if not hits:
         hits = [s for s, name in named if name.startswith(want)]
@@ -467,7 +463,7 @@ def _find_system(text: str) -> SystemState:
 
 
 def _find_site(state: SystemState, text: str) -> Site:
-    """A site of the system as `RFSS-site`, or its site number when its sites have one RFSS (section 6)."""
+    """A site of the system as `RFSS-site`, or its site number when its sites have one RFSS."""
     # the system's own system ID before an adjacent site's announced with another; a copy under its lock
     rows = sorted(state.site_list(), key=lambda r: r.sysid != state.key[1])
     if re.fullmatch(r"\d{1,3}-\d{1,3}", text):
@@ -492,11 +488,11 @@ def _site_text(site: Site) -> str:
 
 
 def _sites(device_id: str, system_text: str | None) -> str:
-    """`p25 sites [<system>]`: the system's sites, heard and imported (DESIGN-M4c section 2); without one, the system
-    the device's decoder has confirmed."""
+    """`p25 sites [<system>]`: the system's sites, heard and imported; without one, the system the device's decoder has
+    confirmed."""
     state: SystemState | None
     if system_text is not None:
-        _decoder(device_id)  # P25 on the device (12.15a)
+        _decoder(device_id)  # P25 on the device
         state = _find_system(system_text)
     else:
         key = _system(device_id)
@@ -542,10 +538,9 @@ def _choose_site(device_id: str, system_text: str, site_text: str) -> str:
 
 
 def choose_site(device_id: str, system: tuple[int, int], key: tuple[int, int, int]) -> str:
-    """Choosing a site (DESIGN-M4c section 6, Table I, S7), from `p25 site` and the systems view's Enter: the dial to
-    its control channel (12.13a: `Site.control_channel`), the capture's center by section 5 at the rate as it is, free
-    tuning: one reconfiguration. The decoder then meets a retune as in M4a. The status line's text, or raise
-    SDRException."""
+    """Choosing a site, from `p25 site` and the systems view's Enter: the dial to its control channel
+    (`Site.control_channel`), the capture's center placed at the rate as it is, free tuning: one reconfiguration. The
+    decoder then meets a retune as it meets any other. The status line's text, or raise SDRException."""
     decoder = _decoder(device_id)
     rate = _movable(device_id)
     if not systems.ready():
@@ -576,7 +571,7 @@ def choose_site(device_id: str, system: tuple[int, int], key: tuple[int, int, in
         device_id, tuned_frequency=dial, center_frequency=placed.center, tuning_mode="free"
     )
     need, why = 0.0, None
-    if placed.outside:  # Table I (R89-3): the need, and `p25 fit` when it would hold more (R88-5)
+    if placed.outside:  # the need, and `p25 fit` when it would hold more
         advice = placement.advise(
             dial,
             channels,
@@ -594,9 +589,8 @@ def choose_site(device_id: str, system: tuple[int, int], key: tuple[int, int, in
 
 
 def _delete_system(device_id: str, system_text: str, yes: bool) -> str:
-    """`p25 system delete <system> [--yes]` (DESIGN-M4c section 8, 12.11): without `--yes`, what would go; with it,
-    everything that is the system's, from memory at once and from the file in one transaction. P25 on the device
-    (12.15a); refused while the store loads (12.15b)."""
+    """`p25 system delete <system> [--yes]`: without `--yes`, what would go; with it, everything that is the system's,
+    from memory at once and from the file in one transaction. P25 on the device; refused while the store loads."""
     _decoder(device_id)
     state = _find_system(system_text)
     shown, key = escape(_shown(state)), state.key
@@ -604,7 +598,7 @@ def _delete_system(device_id: str, system_text: str, yes: bool) -> str:
     if not yes:
         again = escape(
             f"p25 system delete {_key_text(key)} --yes"
-        )  # the key: a name may need quotes (R96-4)
+        )  # the key: a name may need quotes
         return f"Would delete {shown}: {what}, with their names and choices ({again})"
     try:
         systems.delete_system(key)
@@ -809,7 +803,7 @@ class P25Command(Command):
 
     @staticmethod
     def _unit(system: tuple[int, int], action: str, words: list[str], clear: bool) -> str:
-        """`p25 unit watch|alias|delete` (9.2, Table G rows 3-5)."""
+        """`p25 unit watch|alias|delete`."""
         if action == "watch":
             *texts, state = words
             if state not in _ON_OFF or not texts:

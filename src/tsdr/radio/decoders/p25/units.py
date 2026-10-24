@@ -1,6 +1,6 @@
-"""P25 unit IDs as text (DESIGN-M4b 9.3): `format_unit` is the one place a unit ID, or a unit's alias, becomes text, so
-one switch, `TSDR_REDACT_UNIT_IDS=1`, masks every output at once: log fields, decoded texts, console replies, the panel,
-the activity log and exceptions. Without it tsdr's own outputs are complete (the owner's rule)."""
+"""P25 unit IDs as text: `format_unit` is the one place a unit ID, or a unit's alias, becomes text, so one switch,
+`TSDR_REDACT_UNIT_IDS=1`, masks every output at once: log fields, decoded texts, console replies, the panel, the
+activity log and exceptions. Without it tsdr's own outputs are complete (the owner's rule)."""
 
 from __future__ import annotations
 
@@ -42,8 +42,8 @@ _UNIT_WORDS = frozenset({"watch", "alias", "delete", "on", "off", "--clear"})
 
 
 def mask_command(line: str) -> str:
-    """A console line as it is logged or kept: under the switch, the unit IDs and aliases of `p25 unit ...` masked
-    (R47-5); without it, as typed."""
+    """A console line as it is logged or kept: under the switch, the unit IDs and aliases of `p25 unit ...` masked;
+    without it, as typed."""
     if not redacted():
         return line
     words = line.split()

@@ -52,7 +52,7 @@ class VoiceChannel:
         self.frequency_hz = None
 
     def set_mute_flag(self, on: bool) -> None:
-        """The call's grant flags encryption (or no longer): muted until its algorithm shows (D5)."""
+        """The call's grant flags encryption (or no longer): muted until its algorithm shows."""
         d = self.decoder
         d._expect_encrypted = on
         if d._voice is not None and d._voice.granted_encrypted != on:

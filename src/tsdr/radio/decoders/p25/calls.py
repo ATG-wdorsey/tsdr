@@ -4,11 +4,10 @@ updates, closed into the call log.
 A call's identity is a serial (`cid`), never reused while the decoder lives. A grant or update continues its talkgroup's
 latest call only while that call is open, on the same channel, active, and (for a grant) within _REGRANT_S of its last
 grant; anything else is a new call, which inherits nothing: its service options and talker stay unknown until a grant
-gives them (rule C1, C2). A call is active while its grants or updates keep coming (_ACTIVE_S); a negative elapsed time
-(capture time stepped back) counts as expired. An inactive call not being followed closes, and a closed call is never
-continued (C3, C4).
+gives them. A call is active while its grants or updates keep coming (_ACTIVE_S); a negative elapsed time (capture time
+stepped back) counts as expired. An inactive call not being followed closes, and a closed call is never continued.
 
-M2's message texts ("TG 1001 on 851.0125 MHz ENC?") keep their own 5 s window by talkgroup (`ReportWindow`), apart from
+The message texts ("TG 1001 on 851.0125 MHz ENC?") keep their own 5 s window by talkgroup (`ReportWindow`), apart from
 the calls' identity.
 """
 
@@ -77,10 +76,10 @@ class CallRecord:
     svcopts: int | None = None
     source: int | None = None
     granted: float | None = None
-    # the units heard talking in it (9.4's activity log); those whose transmission a table counted (3.4)
+    # the units heard talking in it (for the activity log); those whose transmission a table counted
     talkers: set[int] = field(default_factory=set)
     counted: set[int] = field(default_factory=set)
-    nac: int | None = None  # the control channel's NAC when it was first heard (9.4)
+    nac: int | None = None  # the control channel's NAC when first heard (for the activity log)
     state: str = NEVER
     reason: str | None = None  # PAUSED, DONE: why
     verdict: str | None = (
@@ -95,7 +94,7 @@ class CallRecord:
         None  # an algorithm and key learned from it (clear: on a flagged call)
     )
     had_voice: bool = False
-    closed: bool = False  # in the call log: never continued (C3)
+    closed: bool = False  # in the call log: never continued
 
     @property
     def outcome(self) -> str:
@@ -145,7 +144,7 @@ class CallTracker:
         self._serial = 0
         self.open: dict[int, CallRecord] = {}  # by cid
         self._latest: dict[int, CallRecord] = {}  # each talkgroup's latest call, open
-        # each talkgroup's latest call, closed or not (M2's latest calls)
+        # each talkgroup's latest call, closed or not (the snapshot's latest calls)
         self.recent: dict[int, CallRecord] = {}
 
     def message(
@@ -158,8 +157,8 @@ class CallTracker:
         now: float,
         resolved: tuple[int, int | None] | None,
     ) -> tuple[CallRecord, bool]:
-        """A grant (`svcopts` given) or an update (None) for `group` on `channel`; the record it belongs to (rule C1,
-        Table A), and whether it is new."""
+        """A grant (`svcopts` given) or an update (None) for `group` on `channel`; the record it belongs to, and whether
+        it is new."""
         last = self._latest.get(group)
         grant = svcopts is not None
         same = (
@@ -214,7 +213,7 @@ class CallTracker:
         return [c for c in self.open.values() if c.active(now)]
 
     def close_inactive(self, now: float, followed: CallRecord | None) -> list[CallRecord]:
-        """C3: every call inactive and not followed closes (the call log's)."""
+        """Every call inactive and not followed closes (the call log's)."""
         out = [c for c in self.open.values() if c is not followed and not c.active(now)]
         for c in out:
             self._close(c)
@@ -244,7 +243,7 @@ class _Reported:
 
 
 class ReportWindow:
-    """M2's message texts: a talkgroup's grants and updates reported when new (none within REPORT_S), when its channel's
+    """The message texts: a talkgroup's grants and updates reported when new (none within REPORT_S), when its channel's
     frequency becomes known, when it moves to another channel, when its flags change, or its talker. Never read for a
     call's identity or for following."""
 
@@ -261,7 +260,7 @@ class ReportWindow:
         if old.frequency_hz is None and call.frequency_hz is not None:
             return "channel_known"  # the identifier came after the grant
         if call.channel != old.channel:
-            return "moved"  # updates repeat the current channel (Q147: before a flags change)
+            return "moved"  # updates repeat the current channel (before a flags change)
         flags = (
             call.svcopts is None,
             bool(call.svcopts and call.svcopts & tsbk.SVC_ENCRYPTED),

@@ -101,7 +101,7 @@ class UIModel:
         defaults = cls()
         try:
             return cls._from_ui(ui, defaults)
-        except (TypeError, ValueError) as e:  # a hand-edited value (Q170, O3): the defaults
+        except (TypeError, ValueError) as e:  # a hand-edited value: the defaults
             storage.keep_copy(PREFERENCES_FILE, f"a value in [ui] couldn't be used ({e})")
             return defaults
 
@@ -121,8 +121,8 @@ class UIModel:
 
 
 def _known_timezone(name: str | None) -> str | None:
-    """A timezone this machine's tzdata has; else local time (round 69: a config from a machine with newer tzdata
-    stopped tsdr at mount), the file copied before a save drops it."""
+    """A timezone this machine's tzdata has; else local time (uncaught, a config from a machine with newer tzdata
+    would stop tsdr at mount), the file copied before a save drops it."""
     if name is None:
         return None
     try:
@@ -159,9 +159,7 @@ def _coerce_layout(value: object) -> UILayout:
         )
     except TypeError, ValueError, KeyError:
         return DEFAULT_LAYOUT
-    if (
-        unknown
-    ):  # another version's panels: the file copied before the [ui] flush drops them (R71-2, R70-4)
+    if unknown:  # another version's panels: the file copied before the [ui] flush drops them
         storage.keep_copy(
             PREFERENCES_FILE,
             f"layout panels {', '.join(map(repr, unknown))} not known to this version: left out",

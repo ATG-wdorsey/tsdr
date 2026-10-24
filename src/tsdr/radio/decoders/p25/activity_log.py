@@ -1,15 +1,15 @@
-"""The P25 activity log (DESIGN-M4b 9.4, Table F): one CSV row per call as it closes into a decoder's call log, in a
-file the user names (`p25 log <file>`, `p25 log off`). tsdr never reads it back.
+"""The P25 activity log: one CSV row per call as it closes into a decoder's call log, in a file the user names
+(`p25 log <file>`, `p25 log off`). tsdr never reads it back.
 
-- **Its own writer, independent of the store (R46-5):** a logger of its own whose `QueueHandler` only enqueues (the
-  pipeline threads never wait on the file: I19), and a `QueueListener` thread writing the rows. Each row carries its
-  file, so rows queued before a switch go to the old file (R47-8). The file is opened per row with `O_APPEND` (mode
-  0600), so a file deleted or moved is created again, with a header, as is an empty one.
+- **Its own writer, independent of the store:** a logger of its own whose `QueueHandler` only enqueues (the pipeline
+  threads never wait on the file), and a `QueueListener` thread writing the rows. Each row carries its file, so rows
+  queued before a switch go to the old file. The file is opened per row with `O_APPEND` (mode 0600), so a file deleted
+  or moved is created again, with a header, as is an empty one.
 - **States:** OFF, ON, ERROR (a write failed: warned once in the log and on the status line; later rows counted as
   lost until `p25 log off` or a new file).
 - **One file for every radio:** the `radio` column names the device.
-- **Text cells** beginning with `=`, `+`, `-` or `@` get a `'` in front (a spreadsheet would read a formula: R46-13).
-- **Unit IDs and aliases** through `format_unit` (`<unit>` under `TSDR_REDACT_UNIT_IDS=1`: 9.3).
+- **Text cells** beginning with `=`, `+`, `-` or `@` get a `'` in front (a spreadsheet would read a formula).
+- **Unit IDs and aliases** through `format_unit` (`<unit>` under `TSDR_REDACT_UNIT_IDS=1`).
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ _FORMULA = ("=", "+", "-", "@")
 
 
 def cell(text: str) -> str:
-    """A text cell a spreadsheet won't read as a formula (R46-13)."""
+    """A text cell a spreadsheet won't read as a formula."""
     return "'" + text if text.startswith(_FORMULA) else text
 
 
@@ -70,8 +70,8 @@ class ActivityLog:
         self.lost = 0  # rows lost in ERROR since the last start
         self.error: str | None = None
         self._said = True  # the failure shown on the status line (`notice`)
-        # rows queued for an earlier file (before `p25 log <new>` or `off`) whose write failed after it (R81-2): counted
-        # and said until `p25 log off` reports them
+        # rows queued for an earlier file (before `p25 log <new>` or `off`) whose write failed after it: counted and
+        # said until `p25 log off` reports them
         self.lost_earlier = 0
         self._earlier: tuple[Path, str] | None = None  # that file and its error
         self._earlier_said = True
@@ -94,7 +94,7 @@ class ActivityLog:
         if path.exists() and not path.is_file():
             raise ValueError(
                 f"{path} is not a regular file"
-            )  # a FIFO or a device could block the writer (R79-6)
+            )  # a FIFO or a device could block the writer
         if path.exists() and not os.access(path, os.W_OK):
             raise ValueError(f"can't write {path}")
         if not path.exists() and not os.access(path.parent, os.W_OK | os.X_OK):
@@ -141,11 +141,10 @@ class ActivityLog:
 
     def shutdown(self, timeout: float = DRAIN_S) -> None:
         """At exit, after the decoders closed their calls: the rows written and the thread stopped before logging shuts
-        down (R47-8), within `timeout` (the exit budget; R79-6: never waited on past it)."""
+        down, within `timeout` (the exit budget: never waited on past it)."""
         deadline = time.monotonic() + timeout
         if not self.drain(timeout):
-            # the rows still queued at the budget's end are lost: counted here (R81-2; the queue holds the drain's mark
-            # too)
+            # the rows still queued at the budget's end are lost: counted here (the queue holds the drain's mark too)
             logger.warning(
                 "p25_activity_log_unwritten rows=%d path=%r",
                 max(0, self._queue.qsize() - 1),
@@ -171,7 +170,7 @@ class ActivityLog:
         return text + (f"; {earlier}" if earlier else "")
 
     def notice(self) -> str | None:
-        """Once: a write that failed, for the status line (Table F); an earlier file's too (R81-2)."""
+        """Once: a write that failed, for the status line; an earlier file's too."""
         with self._lock:
             if not self._said and self.state == "error":
                 self._said = True
@@ -185,7 +184,7 @@ class ActivityLog:
     # --- the decoders (pipeline threads: enqueue only) ---
 
     def row(self, radio: str, entry, talkers: tuple[int, ...]) -> None:
-        """One call closed into a decoder's call log (I28): a row queued when ON, counted as lost in ERROR."""
+        """One call closed into a decoder's call log: a row queued when ON, counted as lost in ERROR."""
         with self._lock:
             state, path = self.state, self.path
             if state == "error":
@@ -205,7 +204,7 @@ class ActivityLog:
         out = io.StringIO()
         writer = csv.writer(out)
         try:
-            # O_NONBLOCK: a FIFO put in the file's place opens at once or fails, never waits for a reader (R79-6)
+            # O_NONBLOCK: a FIFO put in the file's place opens at once or fails, never waits for a reader
             fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK, 0o600)
             try:
                 st = os.fstat(fd)
@@ -217,17 +216,17 @@ class ActivityLog:
                 data = out.getvalue().encode()
                 if os.write(fd, data) != len(data):
                     # a short write (a disk with room for part of it): the part taken back, never a torn row for the
-                    # next one to join, and the row counted lost (R79-1); the listener is the file's only writer here
+                    # next one to join, and the row counted lost; the listener is the file's only writer here
                     os.ftruncate(fd, st.st_size)
                     raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
             finally:
                 os.close(fd)
-        except Exception as e:  # noqa: BLE001 - any failure is the row's (a cell it can't encode included: L80-1); the
+        except Exception as e:  # noqa: BLE001 - any failure is the row's (a cell it can't encode included); the
             # listener's thread must live on, and the row be counted
             with self._lock:
                 if path != self.path or self.state != "on":
                     # a row queued for an earlier file (before a switch or `off`): its loss counted and said, the
-                    # current file's state untouched (R81-2)
+                    # current file's state untouched
                     first = self._earlier is None or self._earlier[0] != path
                     self.lost_earlier += 1
                     self._earlier = (path, getattr(e, "strerror", None) or str(e))
@@ -247,7 +246,7 @@ class ActivityLog:
 
 
 def _row(radio: str, e, talkers: tuple[int, ...]) -> tuple[str, ...]:
-    """A call log entry as the CSV's cells (9.4): its own system's names (R41-2's class)."""
+    """A call log entry as the CSV's cells: its own system's names."""
     system = e.system
     state = systems.get(*system) if system is not None else None
     tg = state.get(e.group) if state is not None else None

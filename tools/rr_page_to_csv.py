@@ -39,7 +39,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-# Where the page's content starts, found from the sites table's header (R106): on a wide print (A3) RadioReference's
+# Where the page's content starts, found from the sites table's header: on a wide print (A3) RadioReference's
 # left menu ends at x 252, the content starts at 265.5 and the RFSS header is at 274.5, its COUNTY header 272.49
 # further right; in Firefox's system print dialog and in Chrome the menu is gone and everything is 220 points further
 # left, the same size; another print scale shrinks or grows it all. So the scale is the headers' distance against
@@ -118,7 +118,7 @@ def read_words(lines: Iterable[str]) -> list[Word]:
 def lines_of(words: list[Word], tol: float = LINE_TOL) -> list[list[Word]]:
     """The words (sorted by y, then x) in lines: a word within `tol` of the line's nearest word joins it, so a line's
     words chain (a CTRL mark sits 1.4 lower than its frequency, which a wrapped cell may put 3 lower than the line's
-    first word: R106-2)."""
+    first word)."""
     lines: list[list[Word]] = []
     for wd in words:
         if lines and abs(lines[-1][-1].y - wd.y) <= tol:
@@ -154,7 +154,7 @@ def within(part: list[str], whole: list[str]) -> bool:
 def joined(first: list[Any], second: list[Any], word: Callable[[Any], str] = str) -> list[Any]:
     """A cell of a row cut by a page break, from its copies on the two pages: one copy when the other is within it (the
     cell whole on both), else the first page's then the rest of the second's (the words the first ends with left out
-    once: R107-1)."""
+    once)."""
     a, b = [word(x) for x in first], [word(x) for x in second]
     if within(b, a):
         return first
@@ -166,8 +166,8 @@ def joined(first: list[Any], second: list[Any], word: Callable[[Any], str] = str
 
 def printed_again(cols: dict[int, list[Word]], cells: dict[int, list[Word]], tol: float) -> bool:
     """Whether a line's words are, column by column, a whole line its row's cell already holds: a row cut by a page
-    break, its cell's last line(s) printed again at the top of the next page (Firefox's prints), not a
-    carried line that repeats some of the cell's words (R107-3)."""
+    break, its cell's last line(s) printed again at the top of the next page (Firefox's prints), not a carried line that
+    repeats some of the cell's words."""
 
     def lines(ws: list[Word]) -> list[list[str]]:
         return [[w.text for w in ln] for ln in lines_of(sorted(ws, key=lambda w: (w.y, w.x)), tol)]
@@ -229,7 +229,7 @@ def convert(words: list[Word], label: str) -> dict[str, Any]:
     flat = [text(ln) for ln in lines]
 
     def after(label_: str) -> str:
-        """A field's value, with the lines its cell wraps onto (they start where the value starts: R106-8)."""
+        """A field's value, with the lines its cell wraps onto (they start where the value starts)."""
         for i, t in enumerate(flat):
             if not t.startswith(label_):
                 continue
@@ -321,8 +321,8 @@ def convert(words: list[Word], label: str) -> dict[str, Any]:
             continue
         if cols.get(1) and cur["cells"][1]:
             # Numbers before any frequency of the site: its header row repeated at a page break, each cell whole or
-            # holding the rest of a wrapped one (R107-1), joined into the site's; another site's numbers (after a site
-            # listed without frequencies: Q205) are left out, its count's problem listed.
+            # holding the rest of a wrapped one, joined into the site's; another site's numbers (after a site listed
+            # without frequencies) are left out, its count's problem listed.
             if all(
                 within([w.text for w in cols[k]], [w.text for w in cur["cells"][k]])
                 for k in (0, 1)
@@ -386,7 +386,7 @@ def convert(words: list[Word], label: str) -> dict[str, Any]:
         }
         site_rows.append(row)
     # A site cut by a page break shows its numbers twice; merge rows of the same site: its RFSS and number (P25 numbers
-    # sites within an RFSS: DESIGN-M4c section 3, R106-1).
+    # sites within an RFSS).
     by_site: dict[tuple[int, int], dict[str, Any]] = {}
     for r in site_rows:
         site_key = (r["rfss"], r["site"])
@@ -462,10 +462,10 @@ def convert(words: list[Word], label: str) -> dict[str, Any]:
 
         def cut(i: int) -> int | None:
             """The row a page break cut whose text line i is, if any: no row of the group is on the line's page (after a
-            group's last row, R107-2, or before its first, its first line left before the break): its nearest row; or
-            the line is above its page's first row, or below its page's last row (the next page's first row's first
-            line, left before the break), and not centered in its nearest row's cells (a wrapped cell's lines sit as far
-            above the row's line as below): the row on the break's other side."""
+            group's last row, or before its first, its first line left before the break): its nearest row; or the line
+            is above its page's first row, or below its page's last row (the next page's first row's first line, left
+            before the break), and not centered in its nearest row's cells (a wrapped cell's lines sit as far above the
+            row's line as below): the row on the break's other side."""
             k, y = own[i], rows[i][0].y
             page = page_of(rows[i])
             if int(anchors[k][0] // PAGE_SPAN) != page:

@@ -80,7 +80,7 @@ class BandStackStore:
             for reg in stack.registers:
                 where = f"{stack.band.name} register {reg.slot + 1}"
                 # an unknown mode stays (the recall skips it), but is told and copied: tuning in the band writes over
-                # it, at startup too (R71-2); unknown sub-settings go
+                # it, at startup too; unknown sub-settings go
                 if not saved_values.mode_known(reg.audio_spec.mode):
                     unknown.append(f"{where}: mode {reg.audio_spec.mode!r} (recalled without it)")
                 spec, left = saved_values.spec(reg.audio_spec)
@@ -92,7 +92,7 @@ class BandStackStore:
         if unknown:
             logger.warning("band_stack_settings_unknown left=%r", unknown)
             storage.keep_copy(BAND_STACK_FILE, f"not known to this version: {'; '.join(unknown)}")
-        if dropped:  # left out: the file as it was is kept (Q170)
+        if dropped:  # left out: the file as it was is kept
             storage.keep_copy(
                 BAND_STACK_FILE,
                 f"{dropped} band entr{'y' if dropped == 1 else 'ies'} couldn't be read",

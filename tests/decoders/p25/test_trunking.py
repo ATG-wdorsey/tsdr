@@ -1,7 +1,6 @@
-"""P25 trunking (M4a): the decoder follows granted calls on a second channel while it keeps decoding the control
-channel, on a synthesized site in one capture (`_site.py`): the follow choices, one call at a time, the encryption rule
-(a followed talkgroup's encrypted call is looked at until its algorithm and key are known, then skipped), the capture's
-edges."""
+"""P25 trunking: the decoder follows granted calls on a second channel while it keeps decoding the control channel, on
+a synthesized site in one capture (`_site.py`): the follow choices, one call at a time, the encryption rule (a followed
+talkgroup's encrypted call is looked at until its algorithm and key are known, then skipped), the capture's edges."""
 
 import numpy as np
 import pytest
@@ -149,8 +148,8 @@ def test_the_control_channel_keeps_decoding(followed) -> None:
 
 
 def test_turning_a_talkgroup_off_stops_its_call(speech) -> None:
-    # Review 38, F1: the follow choice was checked only when a call was taken; review 39, F2: a
-    # call stopped so was never taken again.
+    # The follow choice was checked only when a call was taken; a call stopped so was never
+    # taken again.
     systems.clear()
     s = site.Site([site.Call(1001, 190, 1.0, ldus=30)], duration=7.5, error_hz=-700.0, seed=4)
     iq = s.capture(speech)
@@ -162,7 +161,7 @@ def test_turning_a_talkgroup_off_stops_its_call(speech) -> None:
         t = start / s.rate
         if 3.5 <= t < 4.5:
             systems.system_for(site.WACN, site.SYSID).set_follow(1001, False)
-        elif t >= 4.5:  # and back on during the same call (review 39, F2): it is taken again
+        elif t >= 4.5:  # and back on during the same call: it is taken again
             systems.system_for(site.WACN, site.SYSID).set_follow(1001, True)
         decoder.demodulate(iq[start : start + 24_000], t)
         audio += [(t, b.samples) for b in decoder.get_audio()]
@@ -174,8 +173,8 @@ def test_turning_a_talkgroup_off_stops_its_call(speech) -> None:
 @pytest.mark.parametrize(
     ("number", "start"),
     [
-        (190, 7.0),  # the same channel, after a pause (review 41, R41-1)
-        (192, 4.2),  # another channel, a second after the encrypted call ends (review 42, R42-1)
+        (190, 7.0),  # the same channel, after a pause
+        (192, 4.2),  # another channel, a second after the encrypted call ends
     ],
 )
 def test_a_clear_call_after_an_encrypted_one_found_by_updates(speech, number, start) -> None:
@@ -200,8 +199,8 @@ def test_a_clear_call_after_an_encrypted_one_found_by_updates(speech, number, st
 
 
 def test_the_priority_talkgroup_takes_the_channel_and_gives_it_back(speech) -> None:
-    # M4b3 (DESIGN-M4b section 8): 2002's call takes the second channel from 1001's long call at once, and 1001's call,
-    # still on the air, is taken again when the channel frees (PAUSED(preempted), Table B rows 2 and 11).
+    # 2002's call takes the second channel from 1001's long call at once, and 1001's call, still on the air, is taken
+    # again when the channel frees (PAUSED(preempted)).
     systems.clear()
     systems.system_for(site.WACN, site.SYSID).set_priority(2002)
     calls = [site.Call(1001, 190, 1.0, ldus=30), site.Call(2002, 210, 2.5, ldus=6)]
@@ -221,8 +220,8 @@ def test_the_priority_talkgroup_takes_the_channel_and_gives_it_back(speech) -> N
 
 
 def test_a_watched_units_calls_are_followed_with_every_talkgroup_off(speech) -> None:
-    # M4b3 (DESIGN-M4b 9.2, 4.3's `chosen`): with no talkgroup followed, the watched unit's call is followed as if its
-    # talkgroup were, another unit's isn't; its talker heard is recorded once per call (9.1, 3.4), never its site.
+    # With no talkgroup followed, the watched unit's call is followed as if its talkgroup were (`chosen`), another
+    # unit's isn't; its talker heard is recorded once per call, never its site.
     systems.clear()
     state = systems.system_for(site.WACN, site.SYSID)
     state.set_all(False)

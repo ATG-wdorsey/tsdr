@@ -1,4 +1,4 @@
-"""Q166: an error from a command's files or devices is the command's answer, not the end of the app."""
+"""An error from a command's files or devices is the command's answer, not the end of the app."""
 
 from __future__ import annotations
 

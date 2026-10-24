@@ -29,7 +29,7 @@ _LOGS_KEPT = 5  # tsdr.log and tsdr.log.1 .. .4: the sessions before survive a r
 
 def _rotate_logs(log_path: Path) -> None:
     try:
-        # each move tried: a lookup takes any error for "no file", and the next move would replace it (R71-1's class)
+        # each move tried: a lookup takes any error for "no file", and the next move would replace it
         for i in range(_LOGS_KEPT - 2, 0, -1):
             older = log_path.with_name(f"{log_path.name}.{i}")
             with contextlib.suppress(FileNotFoundError):
@@ -121,7 +121,7 @@ uv run tsdr -e "add rtl0 --type rtltcp --host localhost --port 1234 --frequency 
 
 
 def _print_storage_notices() -> None:
-    """What tsdr's files' saves and loads had to say that no screen showed: at exit, headless (Q170, L1)."""
+    """What tsdr's files' saves and loads had to say that no screen showed: at exit, headless."""
     for text in storage.take_notices():
         print(f"tsdr: {text}", file=sys.stderr)
 
