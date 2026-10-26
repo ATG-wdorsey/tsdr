@@ -418,9 +418,7 @@ still work:
 
 - `↑` / `↓` (or `k` / `j`), `PgUp` / `PgDn`, `Home` / `End`: move the cursor (a click on a row puts it there).
 - `←` / `→`: switch the view: active channels, talkgroups, call log, units, systems.
-- `Space` or `Enter`: follow the cursor row's talkgroup, or stop (a followed talkgroup's row is colored). In the units
-  view: watch the unit, or stop. A watched unit's group calls are followed as if their talkgroup were (its own grants
-  and voice name it as the talker); `a` and `n` leave watching alone, and the header counts the units watched.
+- `Space` or `Enter`: follow the cursor row's talkgroup, or stop (a followed talkgroup's row is colored).
 - `a` / `n`: follow every talkgroup heard / none, and newly heard ones the same way (`y` confirms; the system is the
   one shown when you pressed `a` or `n`).
 - `N`: whether newly heard talkgroups are followed.
@@ -465,7 +463,7 @@ without that setting isn't raised).
 
 In the console: `p25 follow <TG>... on|off`, `p25 follow all|none`, `p25 new on|off`, `p25 priority <TG>|none`,
 `p25 rescan <TG>... [--forget]`, `p25 alias <TG> <name>` (or `--clear`), `p25 delete <TG>...`, `p25 talkgroups`,
-`p25 db`, `p25 unit watch <ID>... on|off`, `p25 unit alias <ID> <name>` (or `--clear`), `p25 unit delete <ID>...`,
+`p25 db`, `p25 unit alias <ID> <name>` (or `--clear`), `p25 unit delete <ID>...`,
 `p25 units`, `p25 sites`, `p25 site`, `p25 system delete`, and `p25 fit`, which raises the rate as the site needs and
 centers the capture on it.
 
@@ -512,7 +510,7 @@ system deleted while it is decoded closes its calls into the log, and comes back
 name it again. A system named by a sites import shows its name in the panel's header.
 
 **Kept across sessions:** the systems and sites heard and imported, every talkgroup's choice, names, what was learned of
-its encryption, the NACs it was heard on and when, every unit heard (with your watch and aliases), in `p25.sqlite3` in
+its encryption, the NACs it was heard on and when, every unit heard (with your aliases), in `p25.sqlite3` in
 the configuration directory. Your changes are saved as
 you make them, what the decoder hears every minute and when you leave P25 or exit. A second tsdr running at the same
 time reads the file but doesn't change it, and says so; a file it can't read is left as it is, and P25 then keeps

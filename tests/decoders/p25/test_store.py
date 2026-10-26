@@ -62,7 +62,8 @@ def test_every_column_comes_back(tmp_path):
     st.unit_heard(1000003, 1_760_000_007.5)
     st.unit_heard(0, 1_760_000_007.5)
     st.unit_heard(0xFFFFFC, 1_760_000_007.5)
-    systems.user(A, lambda s: s.set_watch(1000002, True))  # never heard: a row, never seen
+    # named, never heard: a row, never seen
+    systems.user(A, lambda s: s.set_unit_alias(1000002, "Medic 2"))
     systems.user(A, lambda s: s.set_unit_alias(1000001, "Engine 5"))
     # a sites import: site 1-4 heard and imported, 1-7 imported only with its NAC blank
     given = sites_import.parse(
@@ -99,7 +100,7 @@ def test_every_column_comes_back(tmp_path):
     assert row.key_list()[0][2] == 1_760_000_003.75
     assert again.get(1002).mode == "De" and again.get(1002).name == "EMS"
     assert again.groups_on(0x293) == [1001]
-    assert again.units() == units and again.watched() == {1000002}
+    assert again.units() == units
     u = again.unit(1000001)
     assert (u.first_seen, u.last_seen, u.transmissions) == (1_760_000_006.5, 1_760_000_007.25, 1)
     assert (u.last_group, u.last_aff_group, u.last_rfss, u.last_site, u.alias) == (
@@ -109,7 +110,7 @@ def test_every_column_comes_back(tmp_path):
         4,
         "Engine 5",
     )
-    assert again.unit(1000002).last_seen is None and again.chosen(1003, 1000002)
+    assert again.unit(1000002).last_seen is None and again.unit(1000002).alias == "Medic 2"
 
 
 def test_delete_stays_deleted_and_heard_again_starts_afresh(tmp_path):
@@ -121,7 +122,7 @@ def test_delete_stays_deleted_and_heard_again_starts_afresh(tmp_path):
     store.flush()
     store.run_pending()
     st.unit_heard(1000001, 2.0, group=1001, transmission=True)
-    systems.user(A, lambda s: s.set_watch(1000001, True))
+    systems.user(A, lambda s: s.set_unit_alias(1000001, "Engine 5"))
     systems.user(A, lambda s: s.delete([1001]))
     st.heard(1001, 4.0, True, None, None)  # heard again after the delete: a new row
     systems.user(A, lambda s: s.delete_units([1000001]))
@@ -134,7 +135,10 @@ def test_delete_stays_deleted_and_heard_again_starts_afresh(tmp_path):
     assert row is not None and row.alias is None and row.keys == "" and row.first_heard == 4.0
     unit = systems.get(*A).unit(1000001)
     assert (
-        unit is not None and not unit.watch and unit.transmissions == 0 and unit.first_seen == 5.0
+        unit is not None
+        and unit.alias is None
+        and unit.transmissions == 0
+        and unit.first_seen == 5.0
     )
 
 
@@ -221,7 +225,7 @@ def test_the_load_reads_every_row_across_pages(tmp_path, monkeypatch):
         for site in range(1, 5):
             st.heard_site(key[1], 1, site, None, False, 2.0)
         for u in (103, 109):
-            systems.user(key, lambda s, u=u: s.set_watch(u, True))
+            systems.user(key, lambda s, u=u: s.set_unit_alias(u, f"Unit {u}"))
     store.flush()
     store.run_pending()
     store.shutdown()
@@ -239,7 +243,11 @@ def test_the_load_reads_every_row_across_pages(tmp_path, monkeypatch):
     for key in (A, b):
         st = systems.get(*key)
         assert st.groups() == list(range(1, 11)) and len(st.sites) == 4
-        assert [u.unit for u in st.units()] == list(range(101, 111)) and st.watched() == {103, 109}
+        assert [u.unit for u in st.units()] == list(range(101, 111))
+        assert {u.unit: u.alias for u in st.units() if u.alias} == {
+            103: "Unit 103",
+            109: "Unit 109",
+        }
         assert all(u.last_group == u.unit - 100 and u.transmissions == 1 for u in st.units())
 
 

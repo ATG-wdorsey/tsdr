@@ -159,8 +159,7 @@ def _unit_list(system: tuple[int, int]) -> str:
             else "never heard"
         )
         lines.append(
-            f"  {format_unit(system, unit):>8} "
-            + ("[cyan]watched[/]    " if u.watch else "[dim]not watched[/]")
+            f"  {format_unit(system, unit):>8}"
             + (f"  {escape(format_alias(u.alias))}" if u.alias else "")
             + (f"  TG {u.last_group}" if u.last_group is not None else "")
             + f"  {seen}  {u.transmissions} tx"
@@ -654,10 +653,10 @@ class P25Command(Command):
         sub.add_parser("talkgroups", help="list the talkgroups heard")
         unit = sub.add_parser(
             "unit",
-            help="unit watch <ID>... on|off (follow its calls), unit alias <ID> <name>|--clear (a name beginning with"
-            " '-': unit alias <ID> -- <name>), unit delete <ID>...",
+            help="unit alias <ID> <name>|--clear (a name beginning with '-': unit alias <ID> -- <name>), unit delete"
+            " <ID>...",
         )
-        unit.add_argument("action", choices=("watch", "alias", "delete"))
+        unit.add_argument("action", choices=("alias", "delete"))
         unit.add_argument("words", nargs="+")
         unit.add_argument("--clear", action="store_true", help="remove the alias")
         sub.add_parser("units", help="list the units heard and named (this session's first)")
@@ -804,20 +803,7 @@ class P25Command(Command):
 
     @staticmethod
     def _unit(system: tuple[int, int], action: str, words: list[str], clear: bool) -> str:
-        """`p25 unit watch|alias|delete`."""
-        if action == "watch":
-            *texts, state = words
-            if state not in _ON_OFF or not texts:
-                raise SDRException("Usage: p25 unit watch <ID>... on|off")
-            units = _units(texts)
-            on = _ON_OFF[state]
-
-            def watch(st: SystemState) -> None:
-                for u in units:
-                    st.set_watch(u, on)
-
-            shown = ", ".join(format_unit(system, u) for u in units)
-            return _change(system, watch, f"Unit {shown}: {'watched' if on else 'not watched'}")
+        """`p25 unit alias|delete`."""
         if action == "alias":
             (unit,) = _units(words[:1])
             name = systems.one_line(" ".join(words[1:])).strip()
@@ -852,19 +838,12 @@ class P25Command(Command):
     def _follow(system: tuple[int, int], targets: list[str]) -> str:
         if targets in (["all"], ["none"]):
             on = targets == ["all"]
-            table = systems.get(*system)
-            watched = len(table.watched()) if table is not None else 0
-            still = (
-                f"; {watched} watched unit{'s' if watched != 1 else ''} still followed"
-                if watched
-                else ""
-            )
             return _change(
                 system,
                 lambda st: st.set_all(on),
                 "Following every talkgroup heard, and newly heard ones"
                 if on
-                else "Following none, nor newly heard ones" + still,
+                else "Following none, nor newly heard ones",
             )
         *texts, state = targets
         if state not in _ON_OFF or not texts or not all(g.isdecimal() for g in texts):
@@ -897,9 +876,5 @@ class P25Command(Command):
         if subcommand == "priority":
             return [Completion("none")] if "none".startswith(prefix) else []
         if subcommand == "unit":
-            return [
-                Completion(w)
-                for w in ("watch", "alias", "delete", "on", "off")
-                if w.startswith(prefix)
-            ]
+            return [Completion(w) for w in ("alias", "delete") if w.startswith(prefix)]
         return []

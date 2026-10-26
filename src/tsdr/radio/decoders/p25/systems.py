@@ -34,7 +34,7 @@ import re
 import threading
 from bisect import bisect_left, insort
 from collections.abc import Callable, Iterable
-from itertools import compress, repeat
+from itertools import repeat
 from typing import Any, NamedTuple
 
 from tsdr.radio.decoders.p25 import voice
@@ -221,10 +221,10 @@ def is_unit(unit: int | None) -> bool:
 
 class Unit(NamedTuple):
     """A unit (a radio) of a system (the `units` table): what the control channel and the followed calls said of it, and
-    the user's alias and watch."""
+    the user's alias."""
 
     unit: int
-    first_seen: float | None = None  # capture time; None: never heard (watched or named first)
+    first_seen: float | None = None  # capture time; None: never heard (named first)
     last_seen: float | None = None
     transmissions: int = 0  # times heard talking: once per (call, unit)
     last_group: int | None = None  # the last talkgroup it talked on
@@ -232,10 +232,8 @@ class Unit(NamedTuple):
     last_rfss: int | None = None  # its last site (an accepted affiliation or registration)
     last_site: int | None = None
     alias: str | None = None
+    # A unit's calls were once followed when it was watched; the saved flag is kept as it was and read by nothing
     watch: bool = False
-
-
-_WATCH = Unit._fields.index("watch")
 
 
 class Write(NamedTuple):
@@ -299,7 +297,6 @@ class SystemState:
         self._session_units: list[int] = []
         self._other_units: list[int] = []
         self._heard_now: set[int] = set()
-        self._watched: set[int] = set()
         self._dirty_units: set[int] = set()
         self._dirty_system = False
         # counts the changes that can change a name (the panel's name column is cached by it)
@@ -316,15 +313,11 @@ class SystemState:
         return self._rows.get(group)
 
     def follows(self, group: int) -> bool:
+        """Whether `group`'s calls are followed (a call is chosen by its talkgroup alone)."""
         row = self._rows.get(group)
         if row is None:
             return self.follow_new
         return self.follow_default if row.follow is None else row.follow
-
-    def chosen(self, group: int, talker: int | None) -> bool:
-        """A call is followed when its talkgroup is, or its talker (its own grants', its own voice's) is a watched
-        unit."""
-        return self.follows(group) or (talker is not None and talker in self._watched)
 
     def pending(self, group: int) -> bool:
         return group in self._pending
@@ -392,12 +385,6 @@ class SystemState:
         """The units view's IDs: those heard this session, and the others (copies, each by ID)."""
         with self._lock:
             return self._session_units[:], self._other_units[:]
-
-    def watched(self) -> frozenset[int]:
-        return frozenset(self._watched)
-
-    def is_watched(self, unit: int | None) -> bool:
-        return unit is not None and unit in self._watched
 
     def system_row(self) -> SystemRow:
         return SystemRow(
@@ -695,21 +682,9 @@ class SystemState:
             if r.unit not in self._units:
                 insort(self._other_units, r.unit)  # named before it was heard
             self._units[r.unit] = r
-            if r.watch:
-                self._watched.add(r.unit)
-            else:
-                self._watched.discard(r.unit)
             self._dirty_units.discard(r.unit)  # the op carries its value now
         if rows:
             self._op(Write("units", self.key, rows, True))
-
-    def set_watch(self, unit: int, on: bool) -> None:
-        """Watch a unit: its group calls are followed as if their talkgroup were (a unit never heard gets a row)."""
-        if not is_unit(unit):
-            return
-        with self._lock:
-            row = self._units.get(unit) or Unit(unit)
-            self._put_units([row._replace(watch=on)])
 
     def set_unit_alias(self, unit: int, alias: str | None) -> None:
         if not is_unit(unit):
@@ -719,7 +694,7 @@ class SystemState:
             self._put_units([row._replace(alias=alias or None)])
 
     def delete_units(self, units: Iterable[int]) -> list[int]:
-        """Del: the units' rows removed, a watched one's too; heard again, a new unit. Those that had a row."""
+        """Del: the units' rows removed; heard again, a new unit. Those that had a row."""
         with self._lock:
             gone = []
             for u in units:
@@ -731,7 +706,6 @@ class SystemState:
                     _remove(self._session_units, u)
                 else:
                     _remove(self._other_units, u)
-                self._watched.discard(u)
                 self._dirty_units.discard(u)
             if gone:
                 self._op(Write("unit_delete", self.key, tuple(gone), True))
@@ -873,7 +847,6 @@ class SystemState:
         made = list(map(tuple.__new__, repeat(Unit), zip(*fields, strict=True)))
         self._units.update(zip(fields[0], made, strict=True))
         self._other_units.extend(fields[0])  # the load reads them by unit ID: in order
-        self._watched.update(compress(fields[0], fields[_WATCH]))
 
     def loaded(self, row: Talkgroup) -> None:
         self._rows[row.group] = row

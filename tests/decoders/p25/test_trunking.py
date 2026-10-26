@@ -219,13 +219,16 @@ def test_the_priority_talkgroup_takes_the_channel_and_gives_it_back(speech) -> N
     assert log[1001].outcome == "played" and 14 <= log[1001].ldus < 30
 
 
-def test_a_watched_units_calls_are_followed_with_every_talkgroup_off(speech) -> None:
-    # With no talkgroup followed, the watched unit's call is followed as if its talkgroup were (`chosen`), another
-    # unit's isn't; its talker heard is recorded once per call, never its site.
+def test_only_a_followed_talkgroups_call_is_followed_and_every_talker_is_recorded(speech) -> None:
+    # One talkgroup followed, the others not: its call is followed whoever talks, the other isn't, even when its
+    # talker was saved as watched by an earlier version (calls were once followed by a watched talker too); each call's
+    # talker heard is recorded once per call, never its site.
     systems.clear()
     state = systems.system_for(site.WACN, site.SYSID)
     state.set_all(False)
-    state.set_watch(0x00BEEF, True)
+    state.set_follow(1001, True)
+    saved = systems.Unit(0x00CAFE, watch=True)
+    state.loaded_units([[value] for value in saved])
     calls = [
         site.Call(1001, 190, 1.0, ldus=10, source=0x00BEEF),
         site.Call(2002, 210, 1.3, ldus=10, source=0x00CAFE),
@@ -242,12 +245,7 @@ def test_a_watched_units_calls_are_followed_with_every_talkgroup_off(speech) -> 
     log = {e.group: e for e in snapshots[-1].log}
     assert log[1001].outcome == "played" and log[1001].ldus >= 8
     assert log[2002].outcome == "not_followed"
-    watched, other = state.unit(0x00BEEF), state.unit(0x00CAFE)
-    assert (
-        watched is not None
-        and watched.watch
-        and watched.transmissions == 1
-        and watched.last_group == 1001
-    )
-    assert other is not None and not other.watch and other.last_group == 2002
-    assert (watched.last_rfss, watched.last_site, other.last_site) == (None, None, None)
+    talker, other = state.unit(0x00BEEF), state.unit(0x00CAFE)
+    assert talker is not None and talker.transmissions == 1 and talker.last_group == 1001
+    assert other is not None and other.last_group == 2002
+    assert (talker.last_rfss, talker.last_site, other.last_site) == (None, None, None)

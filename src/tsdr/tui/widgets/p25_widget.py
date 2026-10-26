@@ -294,9 +294,6 @@ class P25Widget(SectionPanel):
                     label = state.system_label(known)
                     # the header is markup; the name after the key, so a cropped line keeps the key
                     extra.append(f"{label} {escape(title)}" if title else label)
-            watched = state.watched()
-            if watched:
-                extra.append(f"{watched} watched")
             priority = state.priority()
             if priority is not None:
                 extra.append(

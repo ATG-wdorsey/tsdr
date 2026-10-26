@@ -22,8 +22,7 @@ Work on the trunk since 0.5.0, for the next release.
     talkgroup's call, which is taken again when the channel frees. A database from the version before is updated in
     place, after a copy (`p25.sqlite3.v1.bak`).
   - units: every unit heard (its last talkgroup, affiliation and site, its transmissions) in a units view and
-    `p25 units`, kept across sessions; a watched unit's group calls followed whatever their talkgroup (`Space` in the
-    units view, `p25 unit watch`); unit aliases (`r`, `p25 unit alias`); `Delete` forgets a unit.
+    `p25 units`, kept across sessions; unit aliases (`r`, `p25 unit alias`); `Delete` forgets a unit.
   - an activity log (`p25 log <file>`): a CSV row for every call as it ends.
   - sites: `p25 import` also reads a sites CSV (each site's NAC, name, county, control and voice channels, and the
     system's name), kept across sessions beside the sites heard; an imported site's NAC names its system in the

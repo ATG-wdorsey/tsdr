@@ -38,7 +38,7 @@ def format_alias(alias: str | None) -> str:
 
 
 # the words of `p25 unit ...` that are never a unit ID or an alias
-_UNIT_WORDS = frozenset({"watch", "alias", "delete", "on", "off", "--clear"})
+_UNIT_WORDS = frozenset({"alias", "delete", "--clear"})
 
 
 def mask_command(line: str) -> str:

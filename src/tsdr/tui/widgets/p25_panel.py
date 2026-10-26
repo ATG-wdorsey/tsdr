@@ -336,7 +336,8 @@ def index_of(rows: Sequence[Row], key: object) -> int | None:
 class Row:
     key: object
     target: AnyTarget
-    followed: bool  # its call chosen, or its unit watched (the row's color)
+    # the row's color: its talkgroup followed; the systems view: the system or site decoded now
+    followed: bool
     build: Callable[[int], str]  # its line at a width
     detail: Callable[[], str]  # the detail line, for the cursor row
 
@@ -419,11 +420,6 @@ class P25PanelState:
         if VIEWS[self.view] in ("talkgroups", "units"):
             return self.nac_system()[0]
         return self.system
-
-    def watched(self) -> int:
-        """How many units of the shown system are watched (for the header)."""
-        state = self._state(self.shown_system())
-        return len(state.watched()) if state is not None else 0
 
     def follow_new(self) -> bool | None:
         """`new:` in the header: the shown system's setting for newly heard talkgroups, the one `N` toggles; None when
@@ -538,10 +534,6 @@ class P25PanelState:
         state = self._state(system)
         out, seen, freqs = [], set(), set()
         names = {c.call.group: self._name(system, c.call.group) for c in snap.channels}
-        for c in snap.channels:
-            if state is not None and state.is_watched(c.call.source):
-                # a watched talker's call shows the unit
-                names[c.call.group] = format_unit(system, c.call.source, named=True)
         name_w = self._name_width(list(names.values()))
         for c in snap.channels:  # newest first: one row per talkgroup, its latest call
             key = (system, c.call.group)
@@ -552,7 +544,7 @@ class P25PanelState:
             freq = c.call.frequency_hz
             snr = self.channel_snr.get(freq) if freq is not None and freq not in freqs else None
             freqs.add(freq)
-            # its talkgroup's choice (Space toggles it); a watched talker shows by its name
+            # its talkgroup's choice (Space toggles it)
             followed = state.follows(c.call.group) if state is not None else snap.follow_new
             out.append(
                 Row(
@@ -629,12 +621,7 @@ class P25PanelState:
             )
         parts.append(self._call_encryption(c, snap))
         if call.source is not None:
-            state = self._state(self.system)
-            watched = state is not None and state.is_watched(call.source)
-            parts.append(
-                f"from {escape(format_unit(self.system, call.source, named=True))}"
-                + (" (watched)" if watched else "")
-            )
+            parts.append(f"from {escape(format_unit(self.system, call.source, named=True))}")
         if call.emergency:
             parts.append("[bold red]EMERG[/bold red]")
         if c.inside is False and snap.capture is not None:
@@ -745,7 +732,7 @@ class P25PanelState:
             return Row(
                 (system, "unit", unit),
                 UnitTarget(system, unit),
-                u.watch,
+                False,  # units aren't followed: their talkgroups are
                 partial(self._unit_line, u, system, now),
                 partial(self._unit_detail, u, system, now),
             )
@@ -786,7 +773,6 @@ class P25PanelState:
         parts = [f"unit {format_unit(system, u.unit)}"]
         if u.alias:
             parts.append(escape(format_alias(u.alias)))
-        parts.append("watched" if u.watch else "not watched")
         if u.last_group is not None:
             parts.append(f"talked on TG {u.last_group}")
         if u.last_aff_group is not None:
@@ -1198,11 +1184,6 @@ class P25PanelState:
                     if on
                     else f"P25: following none, nor newly heard ones{where}"
                 )
-                state = self._state(captured)
-                watched = len(state.watched()) if state is not None else 0
-                if not on and watched:
-                    # `none` leaves watch alone: said what still plays (the owner)
-                    done += f"; {watched} watched unit{'s' if watched != 1 else ''} still followed"
                 return self._apply(captured, lambda st: st.set_all(on), done)
         rows = self.rows()
         if VIEWS[self.view] == "systems" and key in SYSTEMS_IGNORED:
@@ -1415,14 +1396,7 @@ class P25PanelState:
             return SYSTEMS_HINT  # not reached: the systems view answers its keys first
         assert target.system is not None
         if isinstance(target, UnitTarget):
-            # the units view: watch, as the row shows it
-            watch = not row.followed
-            unit = target.unit
-            return self._apply(
-                target.system,
-                lambda st: st.set_watch(unit, watch),
-                f"P25: {target.label()}{self._where(target)} {'watched' if watch else 'not watched'}",
-            )
+            return "P25: units aren't followed: follow their talkgroups in the talkgroups view"
         # as the row shows it (the table's choice, or the default while the database loads)
         on = not row.followed
         return self._apply(
@@ -1550,8 +1524,8 @@ class P25PanelState:
     # --- the alert ---
 
     def outside_alert(self, wide: bool = True) -> tuple[str, str] | None:
-        """A chosen call granted outside the capture: the view's top line and its remedy, each one line of at most 42
-        cells when not `wide`."""
+        """A followed talkgroup's call granted outside the capture: the view's top line and its remedy, each one line of
+        at most 42 cells when not `wide`."""
         snap = self.snapshot
         if snap is None or snap.capture is None:
             return None
@@ -1561,7 +1535,7 @@ class P25PanelState:
                 c.inside is False
                 and c.call.slot is None
                 and c.call.frequency_hz is not None
-                and (state is None or state.chosen(c.call.group, c.call.source))
+                and (state is None or state.follows(c.call.group))
             ):
                 low, high = snap.capture
                 freq = c.call.frequency_hz / 1e6
@@ -1576,8 +1550,8 @@ class P25PanelState:
         return None
 
     def new_alerts(self) -> list[str]:
-        """For the status line, once each: a chosen call outside the capture; the user's changes not saved yet after 5 s
-        (the database busy)."""
+        """For the status line, once each: a followed talkgroup's call outside the capture; the user's changes not saved
+        yet after 5 s (the database busy)."""
         snap = self.snapshot
         if snap is None:
             return []
@@ -1604,7 +1578,7 @@ class P25PanelState:
                 or call.cid in self._alerted
             ):
                 continue
-            if state is not None and not state.chosen(call.group, call.source):
+            if state is not None and not state.follows(call.group):
                 continue
             self._alerted.add(call.cid)
             remedy = fit_remedy(snap, False)

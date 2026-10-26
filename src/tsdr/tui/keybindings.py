@@ -360,7 +360,7 @@ BINDINGS: tuple[Binding, ...] = (
         (
             Action.P25_FOLLOW,
             ("space",),
-            "Follow the cursor row's talkgroup, or stop; the units view: watch the unit",
+            "Follow the cursor row's talkgroup, or stop",
         ),
         (
             Action.P25_ENTER,

@@ -1017,7 +1017,7 @@ class P25Decoder(Demodulator):
             return "unknown"  # the dial unknown: nothing to shift from
         if not inside:
             return "outside"
-        if not state.chosen(call.group, call.source):
+        if not state.follows(call.group):
             return "not_followed"
         if call.flagged and state.skips_flagged(call.group):
             return "encrypted"
@@ -1095,14 +1095,14 @@ class P25Decoder(Demodulator):
         table = self._table()
         for v in report.voices:
             if v.group == call.group and systems.is_unit(v.source):
-                # its own voice names its talker, before the choice is read
+                # its own voice names its talker
                 talker = cast(int, v.source)
                 call.source = talker
                 call.talkers.add(talker)
                 if table is not None:
                     counted = self._counted(call, talker)
                     table.unit_heard(talker, now, group=call.group, transmission=counted)
-        chosen = state.chosen(call.group, call.source) if state is not None else True
+        chosen = state.follows(call.group) if state is not None else True
         decision: VoiceDecision = f.voice(
             report, now, chosen, self._tracker.moved(call), call.active(now)
         )

@@ -56,7 +56,7 @@ CHORD_TIMEOUT_S = 5.0
 FREQUENCY_PROMPT = "Frequency: "
 
 P25_PANEL_HINT = (
-    "P25 panel: ↑↓ rows  ←→ views  space follow/watch  a/n all/none  N new  e rescan  p priority  t NAC/all  r name"
+    "P25 panel: ↑↓ rows  ←→ views  space follow  a/n all/none  N new  e rescan  p priority  t NAC/all  r name"
     "  Del delete"
     "  Tab back"
 )  # the systems view's: `p25_panel.SYSTEMS_HINT`
