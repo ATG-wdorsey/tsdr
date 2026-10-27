@@ -213,3 +213,13 @@ def test_a_row_for_the_file_before_a_switch_that_fails_is_counted_and_said(
     assert "1 row for" in log.describe()
     assert log.stop().endswith(f"1 row for {old} lost (No space left on device)")
     assert [r[6] for r in _rows(new)[1:]] == ["2002"]
+
+
+def test_it_writes_without_o_nonblock_as_on_windows(tmp_path, log, monkeypatch):
+    """Windows has no O_NONBLOCK: the file is still opened and written."""
+    monkeypatch.delattr(os, "O_NONBLOCK")
+    path = tmp_path / "calls.csv"
+    log.start(path)
+    log.row("rtl0", _entry(1001), ())
+    assert log.drain()
+    assert log.state == "on" and [r[6] for r in _rows(path)[1:]] == ["1001"]

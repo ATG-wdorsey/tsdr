@@ -205,8 +205,11 @@ class ActivityLog:
         out = io.StringIO()
         writer = csv.writer(out)
         try:
-            # O_NONBLOCK: a FIFO put in the file's place opens at once or fails, never waits for a reader
-            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK, 0o600)
+            # O_NONBLOCK: a FIFO put in the file's place opens at once or fails, never waits for a reader (Windows has
+            # neither the flag nor such FIFOs); O_BINARY: Windows would otherwise turn the CSV's \r\n into \r\r\n
+            flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NONBLOCK", 0)
+            flags |= getattr(os, "O_BINARY", 0)
+            fd = os.open(path, flags, 0o600)
             try:
                 st = os.fstat(fd)
                 if not stat.S_ISREG(st.st_mode):

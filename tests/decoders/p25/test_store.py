@@ -5,13 +5,16 @@ the migrations."""
 
 import errno
 import fcntl
+import importlib
 import os
 import sqlite3
+import sys
 import threading
 import time
 
 import pytest
 
+import tsdr.radio.decoders.p25 as p25_package
 from tsdr.radio.decoders.p25 import rr_import, sites_import, systems
 from tsdr.radio.decoders.p25 import store as p25store
 from tsdr.radio.decoders.p25.systems import Talkgroup
@@ -901,3 +904,17 @@ def test_a_deleted_system_is_made_again_only_by_its_confirmation_or_an_import(tm
         systems.delete_system(A)
     store.run_pending()
     assert systems.get(*A) is not None
+
+
+def test_on_windows_the_store_imports_and_the_database_is_not_used(tmp_path, monkeypatch):
+    """Windows has no fcntl, whose flock is the writer's lock: the module still imports (tsdr starts), and the database
+    isn't used, P25 keeping everything in memory as with --no-p25-db."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    # `import fcntl` raises ImportError, as on Windows
+    monkeypatch.setitem(sys.modules, "fcntl", None)
+    # the real module back afterwards, for the tests after this one
+    monkeypatch.setattr(p25_package, "store", p25store)
+    monkeypatch.delitem(sys.modules, "tsdr.radio.decoders.p25.store")
+    windows = importlib.import_module("tsdr.radio.decoders.p25.store")
+    assert windows.enable(tmp_path) is None and windows.get() is None
+    assert not (tmp_path / p25store.FILE).exists()

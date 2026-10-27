@@ -289,7 +289,7 @@ def _db() -> str:
     """`p25 db`: the file, its state, the counts, the last write."""
     store = p25store.get()
     if store is None:
-        return "P25 database: not used (memory only: --no-p25-db, TSDR_REDACT_UNIT_IDS=1, or a test harness)"
+        return "P25 database: not used (memory only: --no-p25-db, Windows, TSDR_REDACT_UNIT_IDS=1, or a test harness)"
     # the path and the reason escaped: either may hold brackets
     lines = [
         f"P25 database: {escape(str(store.path))}",

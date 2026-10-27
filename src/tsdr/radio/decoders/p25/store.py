@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import atexit
 import contextlib
-import fcntl
 import gc
 import json
 import logging
@@ -28,6 +27,7 @@ import os
 import queue
 import re
 import sqlite3
+import sys
 import threading
 import time
 from bisect import bisect_right
@@ -36,6 +36,11 @@ from pathlib import Path
 
 from tsdr.radio.decoders.p25 import systems, units
 from tsdr.radio.decoders.p25.systems import Site, SystemState, Talkgroup, Unit, Write, ms
+
+# The writer's lock is fcntl's flock, which Windows lacks: there the database isn't used (`enable`), and P25 keeps
+# everything in memory, as with --no-p25-db.
+if sys.platform != "win32":
+    import fcntl
 
 logger = logging.getLogger(__name__)
 
@@ -955,9 +960,9 @@ def _notify_load(device_id: str | None) -> None:
 
 def enable(directory: Path) -> P25Store | None:
     """The app's startup (TUI and headless): the store for the config directory, opened at the first P25 decoder. Not
-    under TSDR_REDACT_UNIT_IDS=1."""
+    under TSDR_REDACT_UNIT_IDS=1, nor on Windows (no flock for the writer's lock)."""
     global _store
-    if units.redacted():
+    if units.redacted() or sys.platform == "win32":
         return None
     if _store is None:
         _store = P25Store(directory)
