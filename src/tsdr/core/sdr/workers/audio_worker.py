@@ -80,6 +80,8 @@ class AudioOutputWorker:
         # the room free in it (None if the backend doesn't say).
         self._device_frames = 0
         self._device_room: Callable[[], int] | None = None
+        # PulseAudio: write whatever fits (_play_as_room_frees); WASAPI: whole batches once they fit
+        self._writes_what_fits = False
 
         self._resample_source_rate: float = 0.0
         self._resampler: StreamingPolyphaseResampler | None = None
@@ -160,7 +162,6 @@ class AudioOutputWorker:
                 self._maybe_log_upstream_stall(now, batch_duration)
                 if not _CLIENT_QUEUE_BACKEND:
                     self._trim_backlog(batch_duration)
-                self._last_batch_time = now
                 self._total_frames_in += batch_frames
 
                 if audio_samples.ndim == 1:
@@ -204,6 +205,9 @@ class AudioOutputWorker:
                 if remainder:
                     self._residual = audio_output[n_blocks * self.BLOCK_SIZE :]
 
+                # From here the wait is for the next batch: a stall is time spent waiting upstream,
+                # not this thread's own wait for room
+                self._last_batch_time = time.perf_counter()
                 self._maybe_emit_glitch_aggregate()
 
     def _push_block(self, block: np.ndarray, max_depth: int, gain: float = 1.0) -> None:
@@ -257,11 +261,13 @@ class AudioOutputWorker:
                     self._drop_count += 1
                 except IndexError:
                     break
-        elif self._device_room is not None:
+        elif self._device_room is not None and not self._writes_what_fits:
             self._wait_for_room(len(block))
 
         assert self.player is not None
-        if self._play_accepts_wait:
+        if self._writes_what_fits:
+            self._play_as_room_frees(block * gain)
+        elif self._play_accepts_wait:
             self.player.play(block * gain, wait=False)
         else:
             self.player.play(block * gain)
@@ -269,17 +275,53 @@ class AudioOutputWorker:
         self._total_frames_out += len(block)
 
     def _wait_for_room(self, frames: int) -> None:
-        """Sleep until the device buffer has room for `frames`.
+        """Sleep until the device buffer has room for `frames` (WASAPI).
 
-        Left to wait for room itself, play() polls the sound server every
-        millisecond; on PulseAudio each poll also allocates cyclic garbage in
-        SoundCard, which lengthens the GC pauses that stall every thread.
-        Gives up after two buffers' time (a suspended sink) and lets play() wait.
+        SoundCard's WASAPI play() releases as many frames as it finds free, even
+        past the end of the data it was given, so slicing a batch by a room read
+        made a moment earlier would add frames within it: WASAPI gets whole
+        batches. Left to wait for room itself, play() polls every millisecond.
+        Gives up after two buffers' time (a suspended device) and lets play()
+        wait.
         """
         frames = min(frames, self._device_frames)
         deadline = time.perf_counter() + 2 * self._device_buffer_seconds
         while (short := frames - self._room_frames()) > 0 and time.perf_counter() < deadline:
             time.sleep(max(_ROOM_POLL_SECONDS, short / self.TARGET_RATE))
+
+    def _play_as_room_frees(self, data: np.ndarray) -> None:
+        """Write `data` to the device buffer as room frees, whatever fits each time (PulseAudio).
+
+        Writing only once the whole of `data` fits would deadlock against the
+        original PulseAudio server: after an underrun it holds the stream until
+        the buffer is filled to its prebuffer level (by default nearly the
+        whole buffer), so the room never grows while nothing is written. Its
+        documentation and mainstream clients write whatever the stream reports
+        writable instead.
+
+        Left to wait for room itself, play() polls the sound server every
+        millisecond; on PulseAudio each poll also allocates cyclic garbage in
+        SoundCard, which lengthens the GC pauses that stall every thread. So
+        this sleeps while the buffer is full, for as long as the rest takes to
+        play but at most half the buffer's time, so the device never runs dry
+        meanwhile. After two buffers' time without room (a suspended sink) it
+        gives up and lets play() wait.
+        """
+        assert self.player is not None
+        longest_wait = max(self.BLOCK_SIZE, self._device_frames // 2)
+        deadline = time.perf_counter() + 2 * self._device_buffer_seconds
+        while len(data):
+            room = self._room_frames()
+            if room > 0:
+                self.player.play(data[:room])
+                data = data[room:]
+                deadline = time.perf_counter() + 2 * self._device_buffer_seconds
+            elif time.perf_counter() < deadline:
+                wait = min(len(data), longest_wait)
+                time.sleep(max(_ROOM_POLL_SECONDS, wait / self.TARGET_RATE))
+            else:
+                self.player.play(data)
+                return
 
     def _room_frames(self) -> int:
         assert self._device_room is not None
@@ -402,6 +444,7 @@ class AudioOutputWorker:
         self._play_accepts_wait = "wait" in inspect.signature(self.player.play).parameters
         self._device_frames = blocksize
         self._device_room = None if _CLIENT_QUEUE_BACKEND else _device_room_reader(self.player)
+        self._writes_what_fits = self._device_room is not None and not _is_wasapi(self.player)
         if self._device_room is not None:
             self._start_full()
         logger.info(
@@ -436,6 +479,7 @@ class AudioOutputWorker:
         self._player_cm = None
         self.player = None
         self._device_room = None
+        self._writes_what_fits = False
         self._speaker_id = None
 
     def _maybe_follow_default(self) -> None:
@@ -538,6 +582,11 @@ def _device_room_reader(player: Any) -> Callable[[], int] | None:
         return 0 if size >= 1 << 62 else size // frame_bytes  # (size_t)-1: error
 
     return room
+
+
+def _is_wasapi(player: Any) -> bool:
+    """SoundCard's WASAPI player reports the frames free in its buffer."""
+    return callable(getattr(player, "_render_available_frames", None))
 
 
 def _coerce_speaker_spec(spec: str) -> str | int:

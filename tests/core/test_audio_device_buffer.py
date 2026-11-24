@@ -141,6 +141,18 @@ def test_write_into_full_buffer_sleeps_instead_of_polling(
     assert player.waited[-1] is False
 
 
+def test_wasapi_gets_whole_batches(monkeypatch: pytest.MonkeyPatch) -> None:
+    """SoundCard's WASAPI play() releases all the room it finds, even past the data it was given:
+    a batch sliced by an earlier room read would get frames that were never written inserted."""
+    w, player = _open(monkeypatch, capacity_s=0.24)
+    assert not w._writes_what_fits
+    time.sleep(0.025)  # room for about half a batch
+
+    w._raw_push(BATCH, max_depth=0)
+
+    assert player.calls[-1] == len(BATCH)
+
+
 def test_write_with_room_does_not_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
     w, _ = _open(monkeypatch, capacity_s=0.24)
     time.sleep(0.08)  # the device plays 80 ms
@@ -265,3 +277,82 @@ def test_pulseaudio_room_is_the_writable_size_in_frames(monkeypatch: pytest.Monk
 
     lib.writable = 2**64 - 1  # (size_t)-1: an error
     assert room() == 0
+
+
+class _PulseStream:
+    """A playback stream as the original PulseAudio server keeps it: `capacity` frames played in
+    real time; after an underrun the server holds the stream until `prebuf` frames are queued
+    again. Busy-waits, as _DevicePlayer does."""
+
+    def __init__(self, capacity: int, prebuf: int) -> None:
+        self.capacity = capacity
+        self.prebuf = prebuf
+        self.queued = 0.0
+        self.running = False
+        self.last = time.perf_counter()
+
+    def _advance(self) -> None:
+        now = time.perf_counter()
+        if self.running:
+            due = (now - self.last) * RATE
+            if due >= self.queued:
+                self.queued = 0.0
+                self.running = False
+            else:
+                self.queued -= due
+        self.last = now
+
+    def room(self) -> int:
+        self._advance()
+        return int(self.capacity - self.queued)
+
+    def play(self, data) -> None:
+        """SoundCard's: write what fits, wait for room for the rest."""
+        left = len(data)
+        while left:
+            if (fit := min(self.room(), left)) <= 0:
+                continue
+            self.queued += fit
+            left -= fit
+            if not self.running and self.queued >= self.prebuf:
+                self.running = True
+
+
+def _open_pulse(monkeypatch: pytest.MonkeyPatch) -> tuple[AudioOutputWorker, _PulseStream]:
+    """A worker opened on a fake PulseAudio stream sized as PulseAudio 17 sized TSDR's (10,689
+    frames for the 19,456 asked), with the server's default prebuffer: the buffer less minreq."""
+    stream = _PulseStream(capacity=10_689, prebuf=10_689 - 960)
+    pa = SimpleNamespace(
+        pa_threaded_mainloop_lock=lambda m: None,
+        pa_threaded_mainloop_unlock=lambda m: None,
+        pa_stream_writable_size=lambda s: stream.room() * 8,
+    )
+    pulse = SimpleNamespace(_pa=pa, _pulse=SimpleNamespace(mainloop=object()))
+    monkeypatch.setitem(sys.modules, "soundcard.pulseaudio", pulse)
+    player = SimpleNamespace(stream=object(), channels=2, play=stream.play)
+    _install_speaker(monkeypatch, _Speaker(player))
+    w = AudioOutputWorker(source_id="d", audio_queue=queue.Queue())
+    w._open_player()
+    return w, stream
+
+
+def test_after_an_underrun_the_stream_plays_again_at_the_next_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stream that ran dry is held until nearly full again. Writing only once a whole batch fit,
+    the worker never filled it: on PulseAudio 17 it waited 0.47 s at a time and 0.4 s of audio was
+    trimmed every 2-5 s."""
+    w, stream = _open_pulse(monkeypatch)
+    assert w._device_frames == stream.capacity
+    assert stream.running
+
+    time.sleep(0.3)  # the worker stalled past the buffer: an underrun
+    batch = np.zeros((3000, 2), dtype=np.float32)
+    took = []
+    for _ in range(4):
+        start = time.perf_counter()
+        w._raw_push(batch, max_depth=0)
+        took.append(time.perf_counter() - start)
+
+    assert max(took) < 0.15, took  # real-time pacing (62.5 ms batches), not the 0.45 s stand-off
+    assert stream.running
