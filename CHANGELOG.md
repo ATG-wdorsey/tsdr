@@ -7,27 +7,27 @@ git tag (`v0.2.0`, ...); `main` on GitHub always holds the latest release. Versi
 The changes in 0.2.0 were also offered upstream as pull requests; their full descriptions (why, cause, change,
 testing) are in [PRs.md](PRs.md).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-25
 
-Work on the trunk since 0.5.0, for the next release.
+P25 Phase 1 with a memory: talkgroup names from RadioReference and your own, and the systems, sites,
+talkgroups and units heard, with every choice, kept across sessions; and a user's guide.
 
 ### Added
 
 - **P25 Phase 1**, more of it:
   - names and memory: talkgroup names from a RadioReference export (`p25 import`) and your own aliases (`r`,
     `p25 alias`); the systems, sites and talkgroups heard, every choice, name and key learned kept across sessions in
-    `p25.sqlite3` (one tsdr writes it; `p25 db`, `--no-p25-db`); `Delete` forgets a talkgroup. A system is taken as
+    `p25.sqlite3` (one tsdr writes it; `p25 db`, `--no-p25-db`; not on Windows, where P25 keeps them in memory);
+    `Delete` forgets a talkgroup. A system is taken as
     heard once two of its broadcasts name it.
   - a priority talkgroup per system (`p`, `p25 priority`): its calls take the second channel at once from another
-    talkgroup's call, which is taken again when the channel frees. A database from the version before is updated in
-    place, after a copy (`p25.sqlite3.v1.bak`).
+    talkgroup's call, which is taken again when the channel frees.
   - units: every unit heard (its last talkgroup, affiliation and site, its transmissions) in a units view and
     `p25 units`, kept across sessions; unit aliases (`r`, `p25 unit alias`); `Delete` forgets a unit.
   - an activity log (`p25 log <file>`): a CSV row for every call as it ends.
   - sites: `p25 import` also reads a sites CSV (each site's NAC, name, county, control and voice channels, and the
     system's name), kept across sessions beside the sites heard; an imported site's NAC names its system in the
-    talkgroups view before the system's broadcasts do. A database from the version before is updated in place, after
-    a copy (`p25.sqlite3.v2.bak`).
+    talkgroups view before the system's broadcasts do.
   - placement: `c` and `p25 fit` hold as many of the site's channels as the rate allows (its imported ones too), the LO
     kept clear of them on radios whose LO shows; `p25 fit` raises the rate to the lowest listed rate that holds the
     site, or to the next whole MS/s up to the radio's maximum (`config --max-sample-rate`), never lowering it.
@@ -41,6 +41,9 @@ Work on the trunk since 0.5.0, for the next release.
   - the panel's systems view: every system known, by name, with its sites, talkgroups, units, NACs and when it was
     last heard; `Enter` opens a system's sites (with what this radio would hold of each at its rate) and chooses a
     site, `Delete` deletes a site or a system (`y` confirms), `Escape` goes back.
+
+- **A user's guide**, [MANUAL.md](MANUAL.md): getting started, every feature, and a reference of the keys, the
+  console commands and the command-line options. The README is now a short page that leads to it.
 
 ### Fixed
 
@@ -77,6 +80,29 @@ Work on the trunk since 0.5.0, for the next release.
   with `~` for your home folder.
 - When libFLAC is missing, the hint says `sudo apt install flac` on Debian and Ubuntu (it brings each release's
   libFLAC); the package it named before exists only on Ubuntu 24.04.
+- Audio no longer skips on Linux systems that run the original PulseAudio sound server (PipeWire, the default on most
+  current distributions, wasn't affected). After the briefest gap in the audio, PulseAudio held the stream until its
+  buffer was full again, while tsdr waited for room to write: the audio stopped for half a second, and tsdr then
+  dropped what had piled up, every few seconds.
+
+### Known issues
+
+- FT8/FT4 decode nothing after a pause until the mode is picked again.
+- ADS-B, DAB, DMR and TETRA decode nothing, without a warning, after the sample rate changes while they run.
+- ACARS can close TSDR when it plays a recording made at 8 or 10 kS/s; FT8/FT4, WFM and TETRA fail on such a
+  recording.
+- P25: a short voice reply beside a much stronger P25 signal on a neighboring channel can lose much of its audio.
+- P25: choosing a site never heard tunes the first control channel its import lists, which may be an alternate the
+  site isn't using; once the site's broadcasts are heard, the control channel heard is used.
+- The RadioReference page helper can misread a page: a site listed without frequencies takes the next site's (the
+  helper lists the count that doesn't add up), a page with several system IDs is read under the first, a talkgroup
+  description of four lines or more can lend lines to its neighbors, and a description wrapped after a `/` gets a space
+  there.
+- A/B back to a setting saved with demodulation off keeps the current mode, with that setting's bandwidth.
+- On Windows the P25 database isn't used: P25 keeps its systems, talkgroups, names and choices in memory there, as
+  with `--no-p25-db`, so they aren't kept across sessions (the activity log is still written).
+- On Windows a named time zone for the clock (`time timezone UTC`) needs Python's time-zone data, which TSDR doesn't
+  install: add `--with tzdata` to the `uv tool install` command. The system's local time works without it.
 
 ## [0.5.0] - 2026-10-23
 
